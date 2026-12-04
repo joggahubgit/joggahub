@@ -198,9 +198,11 @@ serve(async (req) => {
 // deno-lint-ignore no-explicit-any
 async function loadCourt(db: any, courtId: string) {
   const { data: court } = await db.from('courts')
-    .select('id, name, sport_type, price_per_hour, venues(name)')
+    .select('id, name, sport_type, price_per_hour, venues(name, is_public)')
     .eq('id', courtId).maybeSingle();
   if (!court) throw new UserError('Quadra não encontrada');
+  // Arena escondida (demonstração ou ainda não operando): não aceita pagamento
+  if (court.venues?.is_public === false) throw new UserError('Esta arena ainda não está recebendo reservas pelo app.');
   return { ...court, venueName: court.venues?.name ?? '' };
 }
 

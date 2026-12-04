@@ -134,7 +134,9 @@ export interface OpenGame {
 export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
   let q = supabase
     .from('games')
-    .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, skill_level')
+    // Só arenas visíveis ao público (a arena de demonstração fica escondida)
+    .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, skill_level, courts!inner(venues!inner(is_public))')
+    .eq('courts.venues.is_public', true)
     .eq('is_open', true)
     .in('status', ACTIVE)
     .gte('scheduled_at', wallNowIso())

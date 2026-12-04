@@ -33,8 +33,8 @@ export const SPORT_LABELS: Record<string, string> = { football: 'Society', socie
 export async function fetchOpenDayUses(opts: { courtId?: string; date?: string } = {}): Promise<DayUseCard[]> {
   if (!CLASSES_ENABLED) return [];
   let q = supabase.from('classes')
-    .select('id, title, sport_type, capacity, enrolled_count, price, court_id, start_date, venues(name), courts(name), class_sessions(starts_at, ends_at)')
-    .eq('kind', 'day_use').eq('status', 'active');
+    .select('id, title, sport_type, capacity, enrolled_count, price, court_id, start_date, venues!inner(name, is_public), courts(name), class_sessions(starts_at, ends_at)')
+    .eq('kind', 'day_use').eq('status', 'active').eq('venues.is_public', true);
   if (opts.courtId) q = q.eq('court_id', opts.courtId);
   if (opts.date) q = q.eq('start_date', opts.date);
   else q = q.gte('start_date', wallNowText().substring(0, 10));

@@ -56,7 +56,10 @@ export const wallNowMs = () => wallMs(wallNowText());
 export const fmtShort = (d: string) => `${d.substring(8, 10)}/${d.substring(5, 7)}`;
 
 export async function fetchOpenClasses(): Promise<ClassCard[]> {
-  const { data, error } = await supabase.from('classes').select(CARD_FIELDS)
+  // Só arenas visíveis ao público (a arena de demonstração fica escondida)
+  const { data, error } = await supabase.from('classes')
+    .select(CARD_FIELDS.replace('venues(name, city)', 'venues!inner(name, city, is_public)'))
+    .eq('venues.is_public', true)
     .eq('status', 'active').gte('end_date', todayStr()).order('start_date');
   if (error) throw error;
   return (data as unknown as ClassCard[]) ?? [];

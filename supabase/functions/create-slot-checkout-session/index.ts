@@ -43,9 +43,13 @@ serve(async (req) => {
     const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
 
     const { data: court } = await db.from('courts')
-      .select('id, name, sport_type, price_per_hour, venues(name)')
+      .select('id, name, sport_type, price_per_hour, venues(name, is_public)')
       .eq('id', body.courtId).maybeSingle();
     if (!court) throw new UserError('Quadra não encontrada');
+    // Arena escondida (demonstração ou ainda não operando): não aceita pagamento
+    if ((court.venues as unknown as { is_public?: boolean } | null)?.is_public === false) {
+      throw new UserError('Esta arena ainda não está recebendo reservas pelo app.');
+    }
 
     // ── Slot: pre-created (slotId) or dynamic (startTime) ──
     let startTime: string;

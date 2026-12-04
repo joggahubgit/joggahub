@@ -43,9 +43,13 @@ serve(async (req) => {
     const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
 
     const { data: cls } = await db.from('classes')
-      .select('id, kind, title, coach_name, price, capacity, enrolled_count, lesson_count, status, start_date, end_date, venues(name)')
+      .select('id, kind, title, coach_name, price, capacity, enrolled_count, lesson_count, status, start_date, end_date, venues(name, is_public)')
       .eq('id', body.classId).maybeSingle();
     if (!cls || cls.status !== 'active') throw new UserError('Este curso não está disponível.');
+    // Arena escondida (demonstração ou ainda não operando): não aceita pagamento
+    if ((cls.venues as unknown as { is_public?: boolean } | null)?.is_public === false) {
+      throw new UserError('Esta arena ainda não está recebendo reservas pelo app.');
+    }
     if (cls.enrolled_count >= cls.capacity) throw new UserError('O curso está lotado.');
 
     const { data: first } = await db.from('class_sessions').select('starts_at, ends_at')

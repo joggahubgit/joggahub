@@ -306,7 +306,9 @@ export default function Home() {
     const nowIso = wallNowIso();
     supabase
       .from('games')
-      .select('id, court_id, price_per_player, max_players, current_players, skill_level, is_open, scheduled_at, status')
+      // Só arenas visíveis ao público (a arena de demonstração fica escondida)
+      .select('id, court_id, price_per_player, max_players, current_players, skill_level, is_open, scheduled_at, status, courts!inner(venues!inner(is_public))')
+      .eq('courts.venues.is_public', true)
       .eq('is_open', true)
       .in('status', ['scheduled', 'confirmed_booking'])
       .gte('scheduled_at', nowIso)
@@ -323,7 +325,8 @@ export default function Home() {
     async function fetchVenues() {
       const { data: venueRows } = await supabase
         .from('venues')
-        .select('id, name, city, address');
+        .select('id, name, city, address')
+        .eq('is_public', true);
 
       if (!venueRows?.length) return;
 

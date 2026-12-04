@@ -87,7 +87,7 @@ const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1624880357913-a8539238
 
 /** Clubs with at least one active court (mirrors Home.fetchVenues). */
 export async function fetchVenueCards(): Promise<VenueCard[]> {
-  const { data: venues, error } = await supabase.from('venues').select('id, name, city, address');
+  const { data: venues, error } = await supabase.from('venues').select('id, name, city, address').eq('is_public', true);
   if (error) throw error;
   if (!venues?.length) return [];
   const { data: courts } = await supabase

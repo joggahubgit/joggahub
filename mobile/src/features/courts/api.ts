@@ -24,8 +24,9 @@ export interface CourtListItem {
 export async function fetchCourts(): Promise<CourtListItem[]> {
   const { data: courts, error } = await supabase
     .from('courts')
-    .select('id, name, venue_id, images, price_per_hour, sport_type, surface, rating, review_count, is_active')
-    .neq('is_active', false);
+    .select('id, name, venue_id, images, price_per_hour, sport_type, surface, rating, review_count, is_active, venues!inner(is_public)')
+    .neq('is_active', false)
+    .eq('venues.is_public', true); // arena escondida (ex.: demonstração) fica de fora
   if (error) throw error;
   if (!courts?.length) return [];
 

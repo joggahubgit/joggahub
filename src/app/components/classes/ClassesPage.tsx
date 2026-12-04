@@ -41,7 +41,8 @@ export default function ClassesPage() {
     (async () => {
       const [{ data }, { data: enr }] = await Promise.all([
         supabase.from('classes')
-          .select('id, title, coach_name, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues(name, city), courts(name)')
+          .select('id, title, coach_name, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues!inner(name, city, is_public), courts(name)')
+          .eq('venues.is_public', true)
           .eq('status', 'active')
           .eq('kind', 'course')
           .gte('end_date', todayStr())

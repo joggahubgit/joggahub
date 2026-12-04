@@ -8,7 +8,7 @@ import { brl } from './shared';
 interface Court { id: string; name: string; sport_type: string; price_per_hour: number; is_active: boolean }
 interface Venue {
   id: string; name: string; city: string | null; address: string | null; phone: string | null; email: string | null;
-  created_at: string; admin_email: string | null; admin_last_sign_in: string | null;
+  created_at: string; admin_email: string | null; admin_last_sign_in: string | null; is_public?: boolean;
   courts: Court[];
   payout: { schedule: 'per_game' | 'weekly'; pix_key: string | null; account_holder: string | null; document: string | null };
   month_club_paid: number; month_items: number;
@@ -69,6 +69,12 @@ function VenueRow({ v, expanded, onToggle, onChanged }: { v: Venue; expanded: bo
     if (error) { setErr(error.message); return; }
     setMsg('Dados salvos.'); onChanged();
   }
+  async function togglePublic() {
+    setErr(''); setMsg('');
+    const { error } = await supabase.rpc('admin_set_venue_public', { p_venue: v.id, p_public: v.is_public === false });
+    if (error) { setErr(error.message); return; }
+    setMsg(v.is_public === false ? 'Arena visível ao público.' : 'Arena escondida do público.'); onChanged();
+  }
   async function toggleCourt(c: Court) {
     const { error } = await supabase.rpc('admin_set_court_active', { p_court: c.id, p_active: !c.is_active });
     if (error) setErr(error.message); else onChanged();
@@ -88,6 +94,7 @@ function VenueRow({ v, expanded, onToggle, onChanged }: { v: Venue; expanded: bo
           <p className="font-bold text-gray-900">{v.name}</p>
           <p className="text-xs text-gray-500">{v.city ?? 'Sem cidade'} · {active} {active === 1 ? 'quadra ativa' : 'quadras ativas'} · gestor {v.admin_email ?? '—'}</p>
         </div>
+        {v.is_public === false && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Escondida do público</span>}
         {missingPix && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Sem chave PIX</span>}
         <div className="text-right">
           <p className="text-[11px] text-gray-400 uppercase tracking-wide">Clube no mês</p>
@@ -99,6 +106,17 @@ function VenueRow({ v, expanded, onToggle, onChanged }: { v: Venue; expanded: bo
       {expanded && (
         <div className="border-t border-gray-100 p-5 grid lg:grid-cols-2 gap-6">
           <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 p-3">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">{v.is_public === false ? 'Escondida do público' : 'Visível ao público'}</p>
+                <p className="text-xs text-gray-500">{v.is_public === false
+                  ? 'Não aparece na busca nem nas listas, e não aceita pagamento pelo app.'
+                  : 'Aparece na busca e recebe reservas pelo app.'}</p>
+              </div>
+              <button onClick={togglePublic} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 flex-shrink-0">
+                {v.is_public === false ? 'Mostrar' : 'Esconder'}
+              </button>
+            </div>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Dados da arena</p>
             <div><label className={label}>Nome</label><input className={input} value={form.name} onChange={e => set('name', e.target.value)} /></div>
             <div className="grid grid-cols-2 gap-2">

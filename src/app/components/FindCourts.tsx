@@ -57,8 +57,9 @@ export default function FindCourts() {
       try {
         const { data: courtRows, error: courtError } = await supabase
           .from('courts')
-          .select('id, name, venue_id, images, is_active, price_per_hour, sport_type, surface, rating, review_count')
-          .neq('is_active', false);
+          .select('id, name, venue_id, images, is_active, price_per_hour, sport_type, surface, rating, review_count, venues!inner(is_public)')
+          .neq('is_active', false)
+          .eq('venues.is_public', true); // arena escondida (ex.: demonstração) fica de fora
 
         if (courtError) { setFetchError(courtError.message); setLoading(false); return; }
         if (!courtRows?.length) { setLoading(false); return; }
