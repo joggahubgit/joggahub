@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { LayoutGrid } from 'lucide-react';
 import {
-  ScheduleGrid, GridColumn, GridSlot, GridSchedule, BookingState,
+  ScheduleGrid, GridColumn, GridSlot, BookingState,
   STATE_STYLE, buildBlocks, columnStats, useNowMinutes,
 } from './ScheduleGrid';
 import { CLASSES_ENABLED } from '@/app/lib/features';
@@ -15,7 +15,6 @@ import { CLASSES_ENABLED } from '@/app/lib/features';
 interface Props {
   courts: { id: string; name: string }[];
   slots: GridSlot[];
-  schedules: Record<string, Record<number, GridSchedule>>;
   date: Date;
   dateStr: string;
   isToday: boolean;
@@ -24,16 +23,15 @@ interface Props {
   onSlotClick: (slot: GridSlot) => void;
 }
 
-export function ArenaDayView({ courts, slots, schedules, date, dateStr, isToday, netCourtPrice, onEmptyCellClick, onSlotClick }: Props) {
+export function ArenaDayView({ courts, slots, date, dateStr, isToday, netCourtPrice, onEmptyCellClick, onSlotClick }: Props) {
   const now = useNowMinutes();
-  const dow = date.getDay();
 
   const base = useMemo(() => courts.map(c => {
     const colSlots = slots.filter(s => s.court_id === c.id && s.start_time?.startsWith(dateStr));
-    return { court: c, colSlots, schedule: schedules[c.id]?.[dow] };
-  }), [courts, slots, schedules, dateStr, dow]);
+    return { court: c, colSlots };
+  }), [courts, slots, dateStr]);
 
-  const stats = base.map(b => columnStats({ slots: b.colSlots, schedule: b.schedule }, buildBlocks(b.colSlots), isToday ? now : null));
+  const stats = base.map(b => columnStats({ slots: b.colSlots }, buildBlocks(b.colSlots), isToday ? now : null));
 
   const columns: GridColumn[] = base.map((b, i) => {
     const s = stats[i];
@@ -43,7 +41,6 @@ export function ArenaDayView({ courts, slots, schedules, date, dateStr, isToday,
       date,
       dateStr,
       slots: b.colSlots,
-      schedule: b.schedule,
       isToday,
       header: (
         <div className="px-3 py-2.5">

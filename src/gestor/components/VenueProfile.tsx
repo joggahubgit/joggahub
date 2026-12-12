@@ -695,6 +695,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
       {scheduleCourtId && venue?.id && (
         <CreateSchedule
           venueId={venue.id}
+          initialCourtId={scheduleCourtId}
           onClose={() => setScheduleCourtId(null)}
           onSaved={() => setScheduleCourtId(null)}
         />

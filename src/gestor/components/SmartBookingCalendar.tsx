@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, ChevronDown, Filter, Plus, Trash2 } from 'lu
 import { supabase } from '@/lib/supabase-gestor';
 import { CreateSchedule } from './CreateSchedule';
 import { RemoveSlots } from './RemoveSlots';
+import { fetchByIds, fetchPaged } from './pagedQueries';
 import { SlotModal } from './SlotModal';
 import { OpenGameModal } from './OpenGameModal';
 import { DynamicSlotModal } from './DynamicSlotModal';
@@ -91,13 +92,9 @@ function sameDay(a: Date, b: Date) {
 
 type ViewMode = 'week' | 'day';
 
-interface CourtScheduleEntry { open_time: string; close_time: string; price: number; }
-type CourtScheduleMap = Record<string, Record<number, CourtScheduleEntry>>;
-
 export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initialDate }: Props) {
   const [courts, setCourts] = useState<Court[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [courtSchedules, setCourtSchedules] = useState<CourtScheduleMap>({});
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const startDay = () => (initialDate ? new Date(`${initialDate}T12:00:00`) : brNow());
@@ -141,8 +138,14 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
     return { fromDate: isoDate(weekStart), toDate: isoDate(addDays(weekStart, 6)) };
   }
 
+  // Só a busca mais recente pode preencher a agenda: uma resposta atrasada (de outro
+  // dia ou semana) apagaria da tela os horários que acabaram de ser criados.
+  const fetchSeq = useRef(0);
+
   const fetchAll = useCallback(async (silent = false) => {
     if (!venueId) return;
+    const seq = ++fetchSeq.current;
+    const stale = () => seq !== fetchSeq.current;
     if (!silent) setLoading(true);
     try {
       const { fromDate, toDate } = getFetchRange();
@@ -152,42 +155,31 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       if (courtError) console.error('[Calendar] courts error', courtError);
 
       const validCourts = courtRows ?? [];
+      if (stale()) return;
       setCourts(validCourts);
 
-      if (!validCourts.length) { setSlots([]); setCourtSchedules({}); return; }
+      if (!validCourts.length) { setSlots([]); return; }
 
-      const { data: scheduleRows } = await supabase
-        .from('court_schedules')
-        .select('court_id, day_of_week, open_time, close_time, price')
-        .in('court_id', validCourts.map(c => c.id));
-
-      const schedMap: CourtScheduleMap = {};
-      (scheduleRows ?? []).forEach(s => {
-        if (!schedMap[s.court_id]) schedMap[s.court_id] = {};
-        schedMap[s.court_id][s.day_of_week] = { open_time: s.open_time, close_time: s.close_time, price: s.price ?? 0 };
-      });
-      setCourtSchedules(schedMap);
-
-      const { data: slotRows, error: slotError } = await supabase
+      const slotRows = await fetchPaged<Omit<Slot, 'booking' | 'game' | 'classInfo'>>((from, to) => supabase
         .from('slots')
         .select('id, court_id, start_time, end_time, is_available, price_override')
         .in('court_id', validCourts.map(c => c.id))
         .gte('start_time', `${fromDate}T00:00:00`)
         .lte('start_time', `${toDate}T23:59:59`)
-        .order('start_time', { ascending: true });
-      if (slotError) console.error('[Calendar] slots error', slotError);
+        .order('start_time', { ascending: true }).order('id').range(from, to));
+      if (stale()) return;
 
-      if (!slotRows?.length) { setSlots([]); return; }
+      if (!slotRows.length) { setSlots([]); return; }
 
       const allSlotIds = slotRows.map(s => s.id);
       let bookingBySlot: Record<string, any> = {};
       let gameBySlot: Record<string, any> = {};
 
-      const { data: bookingRows } = await supabase
+      const bookingRows = await fetchByIds<{ id: string; slot_id: string; created_by: string; payment_status: string; total_price: number; status: string }>(allSlotIds, chunk => supabase
         .from('bookings')
         .select('id, slot_id, created_by, payment_status, total_price, status')
-        .in('slot_id', allSlotIds)
-        .neq('status', 'cancelled');
+        .in('slot_id', chunk)
+        .neq('status', 'cancelled'));
 
       const userIds = [...new Set((bookingRows ?? []).map(b => b.created_by).filter(Boolean))];
       const profileMap: Record<string, { name: string; phone: string }> = {};
@@ -221,11 +213,11 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
         };
       });
 
-      const { data: gameRows } = await supabase
+      const gameRows = await fetchByIds<any>(allSlotIds, chunk => supabase
         .from('games')
         .select('id, slot_id, is_open, current_players, max_players, scheduled_end_at')
-        .in('slot_id', allSlotIds);
-      (gameRows ?? []).filter(g => g.is_open === true).forEach(g => { gameBySlot[g.slot_id] = g; });
+        .in('slot_id', chunk));
+      gameRows.filter(g => g.is_open === true).forEach(g => { gameBySlot[g.slot_id] = g; });
 
       // Horários bloqueados por aulas de cursos ativos
       const classBySlot: Record<string, Slot['classInfo']> = {};
@@ -252,6 +244,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
         }
       }
 
+      if (stale()) return;
       setSlots(slotRows.map(s => ({
         ...s,
         booking: bookingBySlot[s.id] ?? null,
@@ -261,7 +254,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
     } catch (e) {
       console.error('[Calendar] fetchAll error', e);
     } finally {
-      if (!silent) setLoading(false);
+      if (!stale()) setLoading(false);
     }
   }, [venueId, viewMode, focusedDate, weekStart]);
 
@@ -279,6 +272,12 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
     if (!venueId) return;
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    // Criar ou remover em lote gera um aviso por horário: junta tudo numa busca só
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const refreshSoon = () => {
+      clearTimeout(pending);
+      pending = setTimeout(() => fetchAllRef.current(true), 400);
+    };
     const poll = setInterval(() => fetchAllRef.current(true), 15_000);
 
     // Ensure JWT is on the realtime connection before subscribing so RLS has auth.uid()
@@ -286,14 +285,13 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       if (session?.access_token) supabase.realtime.setAuth(session.access_token);
       channel = supabase
         .channel(`gestor-slots-${venueId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'slots' },          () => fetchAllRef.current(true))
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' },       () => fetchAllRef.current(true))
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'games' },          () => fetchAllRef.current(true))
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'court_schedules' },() => fetchAllRef.current(true))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'slots' },          refreshSoon)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' },       refreshSoon)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'games' },          refreshSoon)
         .subscribe();
     });
 
-    return () => { if (channel) supabase.removeChannel(channel); clearInterval(poll); };
+    return () => { if (channel) supabase.removeChannel(channel); clearInterval(poll); clearTimeout(pending); };
   }, [venueId]);
 
   useEffect(() => {
@@ -345,12 +343,11 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
   const paidRevenue = statsSlots
     .filter(s => s.booking?.payment_status === 'paid')
     .reduce((sum, s) => sum + netCourtPrice(s.booking?.court_price, s.booking?.total_price), 0);
-  const hasSchedule = Object.keys(courtSchedules).length > 0 || slots.length > 0;
+  const hasSchedule = slots.length > 0;
 
-  /** Free cell clicked (inside opening hours or an available slot): open the booking/block modal. */
+  /** Free cell clicked (an available slot): open the booking/block modal. */
   function openEmptyCell(court: Court, day: Date, hour: string) {
     const slot = getSlot(court.id, day, hour);
-    const sched = courtSchedules[court.id]?.[day.getDay()];
     const slotEndHour = slot?.end_time?.substring(11, 16);
     const slotDurationMin = slot && slotEndHour
       ? (() => {
@@ -370,8 +367,8 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       courtName: court.name,
       date: day,
       hour,
-      maxMinutes: freeMinutesFrom(courtDaySlots, sched, h * 60 + m),
-      pricePerHour: isSessionSlot ? 0 : (slot?.price_override ?? sched?.price ?? 0),
+      maxMinutes: freeMinutesFrom(courtDaySlots, h * 60 + m),
+      pricePerHour: isSessionSlot ? 0 : (slot?.price_override ?? 0),
       slotTotalPrice: isSessionSlot && slot?.price_override != null ? slot.price_override : undefined,
       // Only lock to existing slot when it has a fixed session duration (> 30 min)
       ...(isSessionSlot && slot ? { existingSlotId: slot.id, existingEndHour: slotEndHour } : {}),
@@ -550,20 +547,19 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
         </div>
       ) : !hasSchedule ? (
         <div className="bg-white rounded-2xl border-2 border-gray-200 p-12 text-center">
-          <p className="text-gray-500 font-semibold mb-1">Nenhum horário configurado</p>
-          <p className="text-sm text-gray-400 mb-4">Configure os horários de funcionamento para que jogadores possam reservar.</p>
+          <p className="text-gray-500 font-semibold mb-1">Nenhum horário aberto {viewMode === 'day' ? 'neste dia' : 'nesta semana'}</p>
+          <p className="text-sm text-gray-400 mb-4">Crie horários para que jogadores possam reservar.</p>
           <button
             onClick={() => setShowCreateSlot(true)}
             className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl font-semibold text-sm hover:bg-purple-700 transition-colors">
             <Plus className="w-4 h-4" />
-            Configurar horários
+            Criar horários
           </button>
         </div>
       ) : viewMode === 'day' ? (
         <ArenaDayView
           courts={displayCourts}
           slots={slots}
-          schedules={courtSchedules}
           date={focusedDate}
           dateStr={isoDate(focusedDate)}
           isToday={isShowingToday}
@@ -585,7 +581,6 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
                 date: day,
                 dateStr,
                 slots: slots.filter(s => s.court_id === court.id && s.start_time?.startsWith(dateStr)),
-                schedule: courtSchedules[court.id]?.[day.getDay()],
                 isToday,
                 header: (
                   <div className={`h-full flex flex-col items-center justify-center ${isToday ? 'bg-purple-50' : 'bg-gray-50'}`}>
@@ -650,15 +645,19 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       {showCreateSlot && (
         <CreateSchedule
           venueId={venueId}
+          initialCourtId={selectedCourtId === 'all' ? undefined : selectedCourtId}
           onClose={() => setShowCreateSlot(false)}
-          onSaved={({ startDate }) => {
-            const d = new Date(startDate + 'T12:00:00');
+          onSaved={({ firstDate, courtId }) => {
+            // Abre direto na quadra e no primeiro dia criados: na semana, com todas
+            // as quadras, o que acabou de ser criado pode ficar fora da tela
+            const d = new Date(firstDate + 'T12:00:00');
             setFocusedDate(d);
             setWeekStart(startOfWeek(d));
-            setViewMode('week');
+            setSelectedCourtId(courtId);
+            setViewMode('day');
             setShowCreateSlot(false);
             // Force refetch after React re-renders with the new state.
-            // Needed when weekStart didn't change (same week), so useEffect([fetchAll]) won't fire.
+            // Needed when the day didn't change, so useEffect([fetchAll]) won't fire.
             requestAnimationFrame(() => fetchAllRef.current());
           }}
         />

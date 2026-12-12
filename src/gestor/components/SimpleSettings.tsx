@@ -469,6 +469,7 @@ export function SimpleSettings({ venueId, onVenueCreated }: Props) {
       {scheduleCourtId && venueId && (
         <CreateSchedule
           venueId={venueId}
+          initialCourtId={scheduleCourtId}
           onClose={() => setScheduleCourtId(null)}
           onSaved={() => setScheduleCourtId(null)}
         />

@@ -35,15 +35,12 @@ export interface GridSlot {
   classInfo?: { classId: string; title: string; coach: string; start: string; end: string; kind?: string } | null;
 }
 
-export interface GridSchedule { open_time: string; close_time: string }
-
 export interface GridColumn {
   key: string;
   courtId: string;
   date: Date;
   dateStr: string;         // YYYY-MM-DD (local)
   slots: GridSlot[];       // this court's slots on this day
-  schedule?: GridSchedule; // opening hours for that weekday, if configured
   isToday: boolean;
   header: ReactNode;
 }
@@ -96,13 +93,6 @@ function slotEnd(slot: GridSlot) {
   return end;
 }
 
-function scheduleWindow(schedule?: GridSchedule): [number, number] | null {
-  if (!schedule) return null;
-  let close = toMin(schedule.close_time.substring(0, 5));
-  if (close === 0) close = 1440;
-  return [toMin(schedule.open_time.substring(0, 5)), close];
-}
-
 /**
  * Bookings/open games span their real duration; blocked slots inside a
  * booking's range are the consecutive-slot lock, so they're absorbed.
@@ -142,44 +132,31 @@ export function buildBlocks(slots: GridSlot[]): Block[] {
 
 /**
  * Free minutes from `startMin` until the next booking/block or closing time
- * (opening hours, else the last created slot) — caps the durations the gestor
- * can pick when booking/blocking from a free cell. 0 if already occupied.
+ * (the last created slot) — caps the durations the gestor can pick when
+ * booking/blocking from a free cell. 0 if already occupied.
  */
-export function freeMinutesFrom(slots: GridSlot[], schedule: GridSchedule | undefined, startMin: number, cap = 360) {
+export function freeMinutesFrom(slots: GridSlot[], startMin: number, cap = 360) {
   const blocks = buildBlocks(slots);
   if (blocks.some(b => startMin >= b.start && startMin < b.end)) return 0;
   const nextBusy = blocks.filter(b => b.start > startMin).reduce((m, b) => Math.min(m, b.start), Infinity);
-  const win = scheduleWindow(schedule);
   const lastSlotEnd = slots.reduce((m, s) => Math.max(m, slotEnd(s)), -Infinity);
-  const closing = Math.max(win ? win[1] : -Infinity, lastSlotEnd);
-  const limit = Math.min(nextBusy, Number.isFinite(closing) ? closing : startMin + cap);
+  const limit = Math.min(nextBusy, Number.isFinite(lastSlotEnd) ? lastSlotEnd : startMin + cap);
   return Math.max(0, Math.min(limit - startMin, cap));
 }
 
-/**
- * Occupancy of one court on one day. Capacity is the opening hours when
- * configured, otherwise the time covered by the slots the club created.
- */
-export function columnStats(col: Pick<GridColumn, 'slots' | 'schedule'>, blocks: Block[], now: number | null) {
+/** Occupancy of one court on one day. Capacity is the time covered by the slots the club created. */
+export function columnStats(col: Pick<GridColumn, 'slots'>, blocks: Block[], now: number | null) {
   const busy = blocks.filter(b => b.kind !== 'blocked');
-  const win = scheduleWindow(col.schedule);
-  let capacity: number;
-  let clip = (b: Block) => b.end - b.start;
-  if (win) {
-    capacity = win[1] - win[0];
-    clip = b => Math.max(0, Math.min(b.end, win[1]) - Math.max(b.start, win[0]));
-  } else {
-    // Raw slot length — slotEnd() would stretch the booking's own slot over the
-    // consecutive slots it locked and count that time twice
-    capacity = col.slots.reduce((sum, s) => {
-      let end = toMin(s.end_time.substring(11, 16));
-      if (end <= slotStart(s)) end += 1440;
-      return sum + (end - slotStart(s));
-    }, 0);
-  }
-  const busyMin = busy.reduce((sum, b) => sum + clip(b), 0);
-  const lastEnd = win ? win[1] : col.slots.reduce((m, s) => Math.max(m, slotEnd(s)), 0);
-  const firstStart = win ? win[0] : col.slots.reduce((m, s) => Math.min(m, slotStart(s)), Infinity);
+  // Raw slot length — slotEnd() would stretch the booking's own slot over the
+  // consecutive slots it locked and count that time twice
+  const capacity = col.slots.reduce((sum, s) => {
+    let end = toMin(s.end_time.substring(11, 16));
+    if (end <= slotStart(s)) end += 1440;
+    return sum + (end - slotStart(s));
+  }, 0);
+  const busyMin = busy.reduce((sum, b) => sum + (b.end - b.start), 0);
+  const lastEnd = col.slots.reduce((m, s) => Math.max(m, slotEnd(s)), 0);
+  const firstStart = col.slots.reduce((m, s) => Math.min(m, slotStart(s)), Infinity);
   const busyNow = now != null && blocks.some(b => now >= b.start && now < b.end);
   const openNow = now != null && now >= firstStart && now < lastEnd;
   return {
@@ -228,14 +205,12 @@ export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all
 
   const blocks = useMemo(() => columns.map(c => buildBlocks(c.slots)), [columns]);
 
-  // ── One time axis for every column: union of opening hours, all slots
+  // ── One time axis for every column: union of all slots
   // (free ones included) and bookings; 07–23 when the period is empty.
   const [rangeStart, rangeEnd] = useMemo(() => {
     let lo = Infinity;
     let hi = -Infinity;
     columns.forEach((c, i) => {
-      const win = scheduleWindow(c.schedule);
-      if (win) { lo = Math.min(lo, win[0]); hi = Math.max(hi, win[1]); }
       for (const s of c.slots) { lo = Math.min(lo, slotStart(s)); hi = Math.max(hi, slotEnd(s)); }
       for (const b of blocks[i]) { lo = Math.min(lo, b.start); hi = Math.max(hi, b.end); }
     });
@@ -293,9 +268,9 @@ export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all
         </div>
 
         {columns.map((col, ci) => {
-          const win = scheduleWindow(col.schedule);
+          // Verde = horário livre criado pelo clube, e só ele: o mesmo que o jogador vê
           const freeStarts = new Set(col.slots.filter(s => s.is_available && !s.booking && !s.game).map(slotStart));
-          const isOpen = (m: number) => (win ? m >= win[0] && m < win[1] : false) || freeStarts.has(m);
+          const isOpen = (m: number) => freeStarts.has(m);
           const colBlocks = blocks[ci];
           const occupied = (m: number) => colBlocks.some(b => m >= b.start && m < b.end);
 

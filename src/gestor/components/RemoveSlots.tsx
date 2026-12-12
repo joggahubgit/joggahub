@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { classSlotIds } from './classSlots';
+import { CHUNK, fetchByIds, fetchPaged } from './pagedQueries';
 import { brNow, wallNowIso } from '@/app/lib/wallClock';
 import { inTimeWindow, planRemoval, type PlanBooking, type PlanGame, type PlanSlot, type RemovalPlan, type SessionKind } from './removeSlotsPlan';
 
@@ -49,32 +50,6 @@ interface Preview {
   withGames: number;
   freeSlots: number;   // no booking, no game
   kept: number;        // past sessions, or sessions that start outside the filter
-}
-
-// O banco devolve no máximo 1000 linhas por consulta e recusa listas de ids muito
-// longas: buscar em páginas, consultar em blocos e nunca seguir em frente com erro.
-const PAGE = 1000;
-const CHUNK = 100;
-
-async function fetchPaged<T>(query: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await query(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    const rows = (data as T[]) ?? [];
-    out.push(...rows);
-    if (rows.length < PAGE) return out;
-  }
-}
-
-async function fetchByIds<T>(ids: string[], query: (chunk: string[]) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await query(ids.slice(i, i + CHUNK));
-    if (error) throw new Error(error.message);
-    out.push(...((data as T[]) ?? []));
-  }
-  return out;
 }
 
 type Step = 'filter' | 'preview' | 'executing' | 'done';

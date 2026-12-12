@@ -42,36 +42,26 @@ describe('buildBlocks', () => {
 
 describe('freeMinutesFrom', () => {
   it('stops at the next booking', () => {
-    expect(freeMinutesFrom(dayWithBooking(), undefined, 10 * 60)).toBe(120); // 10:00 → 12:00 booking
-    expect(freeMinutesFrom(dayWithBooking(), undefined, 11 * 60 + 30)).toBe(30);
+    expect(freeMinutesFrom(dayWithBooking(), 10 * 60)).toBe(120); // 10:00 → 12:00 booking
+    expect(freeMinutesFrom(dayWithBooking(), 11 * 60 + 30)).toBe(30);
   });
   it('stops at closing (last slot end) and caps at 6h', () => {
-    expect(freeMinutesFrom(dayWithBooking(), undefined, 21 * 60)).toBe(60);  // slots end 22:00
-    expect(freeMinutesFrom(dayWithBooking(), undefined, 13 * 60)).toBe(360); // 13:00 → 22:00, capped
+    expect(freeMinutesFrom(dayWithBooking(), 21 * 60)).toBe(60);  // slots end 22:00
+    expect(freeMinutesFrom(dayWithBooking(), 13 * 60)).toBe(360); // 13:00 → 22:00, capped
   });
   it('is zero inside a booking', () => {
-    expect(freeMinutesFrom(dayWithBooking(), undefined, 12 * 60 + 30)).toBe(0);
-  });
-  it('uses opening hours when the day has no slots', () => {
-    expect(freeMinutesFrom([], { open_time: '08:00:00', close_time: '22:00:00' }, 20 * 60)).toBe(120);
+    expect(freeMinutesFrom(dayWithBooking(), 12 * 60 + 30)).toBe(0);
   });
 });
 
 describe('columnStats', () => {
-  it('uses the created slots as capacity when the court has no opening hours', () => {
+  it('uses the created slots as capacity', () => {
     const slots = dayWithBooking();
     const stats = columnStats({ slots }, buildBlocks(slots), null);
     expect(stats.capacity).toBe(14 * 60);  // 28 slots of 30 min, booking slot not double counted
     expect(stats.busyMin).toBe(60);
     expect(stats.pct).toBe(7);
     expect(stats.closeLabel).toBe('22:00');
-  });
-
-  it('uses opening hours when configured', () => {
-    const slots = dayWithBooking();
-    const stats = columnStats({ slots, schedule: { open_time: '08:00:00', close_time: '22:00:00' } }, buildBlocks(slots), null);
-    expect(stats.capacity).toBe(14 * 60);
-    expect(stats.pct).toBe(7);
   });
 
   it('knows whether the court is free right now', () => {

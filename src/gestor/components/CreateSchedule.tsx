@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import { X, Trash2, CheckCircle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { brNow } from '@/app/lib/wallClock';
+import { classSlotIds } from './classSlots';
+import { CHUNK, fetchByIds, fetchPaged } from './pagedQueries';
+import { planCreation, type ExistingSlot } from './createSlotsPlan';
 
 const DAY_NAMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -27,7 +30,13 @@ const TIMELINE_RANGE = 1020; // 06:00–23:00
 
 interface Band   { id: number; start: string; end: string; price: number; }
 interface Court  { id: string; name: string; }
-interface Props  { venueId: string; onClose: () => void; onSaved: (info: { startDate: string }) => void; }
+interface Props  {
+  venueId: string;
+  /** Quadra já escolhida ao abrir (senão, a primeira da lista). */
+  initialCourtId?: string;
+  onClose: () => void;
+  onSaved: (info: { firstDate: string; courtId: string }) => void;
+}
 
 let _uid = 1;
 const uid = () => _uid++;
@@ -71,7 +80,7 @@ function timelineWidth(start: string, end: string) {
   return `${Math.max(0, (toMins(end) - toMins(start)) / TIMELINE_RANGE * 100)}%`;
 }
 
-export function CreateSchedule({ venueId, onClose, onSaved }: Props) {
+export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Props) {
   const [courts, setCourts]       = useState<Court[]>([]);
   const [courtId, setCourtId]     = useState('');
   const [days, setDays]           = useState<number[]>([]);
@@ -81,11 +90,11 @@ export function CreateSchedule({ venueId, onClose, onSaved }: Props) {
   const [loading, setLoading]     = useState(true);
   const [saving, setSaving]       = useState(false);
   const [error, setError]         = useState('');
-  const [saved, setSaved]         = useState(false);
+  const [createdCount, setCreatedCount] = useState<number | null>(null);
 
   useEffect(() => {
     supabase.from('courts').select('id, name').eq('venue_id', venueId).neq('is_active', false).order('name')
-      .then(({ data }) => { setCourts(data ?? []); if (data?.length) setCourtId(data[0].id); setLoading(false); });
+      .then(({ data }) => { setCourts(data ?? []); if (data?.length) setCourtId((data.find(c => c.id === initialCourtId) ?? data[0]).id); setLoading(false); });
   }, [venueId]);
 
   function toggleDay(day: number) {
@@ -174,63 +183,46 @@ export function CreateSchedule({ venueId, onClose, onSaved }: Props) {
         throw new Error('Nenhum slot a gerar com os parâmetros informados.');
       }
 
-      // 2. Fetch ALL existing slots in the range (available + occupied)
-      const { data: existingSlots } = await supabase
+      // 2. O que já existe no período (a busca vai em páginas: passa de 1000 fácil)
+      const existing = await fetchPaged<ExistingSlot>((from, to) => supabase
         .from('slots')
-        .select('id, is_available, start_time')
+        .select('id, is_available, start_time, end_time')
         .eq('court_id', courtId)
-        .gte('start_time', `${startDate}T00:00:00`)
-        .lte('start_time', `${endDate}T23:59:59`);
+        .gte('end_time', `${startDate}T00:00:00`)
+        .lte('start_time', `${endDate}T23:59:59`)
+        .order('start_time').order('id').range(from, to));
 
-      const allExisting = existingSlots ?? [];
-      const availableSlots = allExisting.filter(s => s.is_available);
-      // Occupied slots (booked/blocked) — must not be overwritten
-      const occupiedTimes = new Set(allExisting.filter(s => !s.is_available).map(s => s.start_time.substring(0, 19)));
+      const freeIds = existing.filter(s => s.is_available).map(s => s.id);
+      const [booked, games, classIds] = await Promise.all([
+        fetchByIds<{ slot_id: string }>(freeIds, chunk => supabase.from('bookings').select('slot_id').in('slot_id', chunk).neq('status', 'cancelled')),
+        fetchByIds<{ slot_id: string }>(freeIds, chunk => supabase.from('games').select('slot_id').in('slot_id', chunk).not('status', 'in', '(cancelled,expired)')),
+        classSlotIds(freeIds),
+      ]);
+      const busyIds = new Set([...booked.map(b => b.slot_id), ...games.map(g => g.slot_id), ...classIds]);
 
-      if (availableSlots.length > 0) {
-        const availableIds = availableSlots.map(s => s.id);
-
-        const { data: bookedSlots } = await supabase
-          .from('bookings')
-          .select('slot_id')
-          .in('slot_id', availableIds)
-          .neq('status', 'cancelled');
-        const bookedSlotIds = new Set((bookedSlots ?? []).map(b => b.slot_id));
-
-        const { data: gameSlots } = await supabase
-          .from('games')
-          .select('slot_id')
-          .in('slot_id', availableIds)
-          .eq('is_open', true);
-        const gameSlotIds = new Set((gameSlots ?? []).map(g => g.slot_id));
-
-        const safeToDelete = availableIds.filter(id => !bookedSlotIds.has(id) && !gameSlotIds.has(id));
-        if (safeToDelete.length > 0) {
-          const { error: delError } = await supabase
-            .from('slots')
-            .delete()
-            .in('id', safeToDelete);
-          if (delError) throw new Error(`Erro ao limpar slots existentes: ${delError.message}`);
-        }
-      }
-
-      // 3. Skip slots that would conflict with occupied (booked/blocked) existing slots
-      const filteredInsert = toInsert.filter(s => !occupiedTimes.has(s.start_time.substring(0, 19)));
-
-      if (filteredInsert.length === 0) {
+      // 3. Só troca horários livres que estão no lugar dos novos; o resto fica
+      const { replace, insert } = planCreation(toInsert, existing, busyIds);
+      if (insert.length === 0) {
         throw new Error('Todos os horários neste período já estão reservados ou bloqueados.');
+      }
+      for (let i = 0; i < replace.length; i += CHUNK) {
+        const batch = replace.slice(i, i + CHUNK);
+        // Desliga o histórico cancelado antes: apagar o horário apagaria a reserva junto
+        const { error: bookingErr } = await supabase.from('bookings').update({ slot_id: null }).in('slot_id', batch).eq('status', 'cancelled');
+        const { error: gameErr } = await supabase.from('games').update({ slot_id: null }).in('slot_id', batch).in('status', ['cancelled', 'expired']);
+        const { error: delError } = bookingErr || gameErr ? { error: bookingErr ?? gameErr } : await supabase.from('slots').delete().in('id', batch);
+        if (delError) throw new Error(`Erro ao trocar horários existentes: ${delError.message}`);
       }
 
       // 4. Insert in batches of 100
-      const BATCH = 100;
-      for (let i = 0; i < filteredInsert.length; i += BATCH) {
-        const batch = filteredInsert.slice(i, i + BATCH);
+      for (let i = 0; i < insert.length; i += CHUNK) {
+        const batch = insert.slice(i, i + CHUNK);
         const { error: insError } = await supabase.from('slots').insert(batch);
         if (insError) throw new Error(`Erro ao inserir slots: ${insError.message}`);
       }
 
-      setSaved(true);
-      setTimeout(() => onSaved({ startDate }), 1800);
+      setCreatedCount(insert.length);
+      setTimeout(() => onSaved({ firstDate: insert[0].start_time.substring(0, 10), courtId }), 1800);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Erro ao salvar');
     } finally {
@@ -238,7 +230,7 @@ export function CreateSchedule({ venueId, onClose, onSaved }: Props) {
     }
   }
 
-  if (saved) return (
+  if (createdCount != null) return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl p-10 flex flex-col items-center gap-4 text-center">
         <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center">
@@ -246,7 +238,7 @@ export function CreateSchedule({ venueId, onClose, onSaved }: Props) {
         </div>
         <div>
           <p className="font-bold text-gray-900 text-xl">Horários gerados!</p>
-          <p className="text-sm text-gray-500 mt-1">{totalSlots} horários criados</p>
+          <p className="text-sm text-gray-500 mt-1">{createdCount} horários criados · {courts.find(c => c.id === courtId)?.name}</p>
         </div>
       </div>
     </div>
