@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest';
+import { inTimeWindow, planRemoval, type PlanGame } from '../gestor/components/removeSlotsPlan';
+
+const NOW = '2026-12-12T12:00';
+const slot = (id: string, t: string) => ({ id, court_id: 'c', start_time: `${t}:00+00:00` });
+const game = (o: Partial<PlanGame>): PlanGame => ({
+  id: 'g', slot_id: 'a', booking_id: null, court_id: 'c', status: 'confirmed_booking',
+  scheduled_at: '2026-12-15T10:00:00+00:00', scheduled_end_at: '2026-12-15T11:30:00+00:00', ...o,
+});
+const day = [slot('a', '2026-12-15T10:00'), slot('b', '2026-12-15T10:30'), slot('c', '2026-12-15T11:00'), slot('d', '2026-12-15T11:30')];
+
+describe('inTimeWindow', () => {
+  it('filters the hour on every day, end exclusive', () => {
+    expect(inTimeWindow('2026-12-18T17:30:00+00:00', '18:00', '20:00')).toBe(false);
+    expect(inTimeWindow('2026-12-18T18:00:00+00:00', '18:00', '20:00')).toBe(true);
+    expect(inTimeWindow('2026-12-18T19:30:00+00:00', '18:00', '20:00')).toBe(true);
+    expect(inTimeWindow('2026-12-18T20:00:00+00:00', '18:00', '20:00')).toBe(false);
+    expect(inTimeWindow('2026-12-18T23:30:00+00:00', '00:00', '23:59')).toBe(true);
+  });
+});
+
+describe('planRemoval', () => {
+  it('keeps the three slots of a 1h30 booking together', () => {
+    const p = planRemoval(day, [{ id: 'bk', slot_id: 'a', payment_status: 'paid', status: 'confirmed' }], [game({ booking_id: 'bk' })], NOW);
+    expect(p.free).toEqual(['d']);
+    expect(p.sessions).toEqual([{ kind: 'paid', bookingId: 'bk', gameId: 'g', slotIds: ['a', 'b', 'c'] }]);
+  });
+  it('booking without a game, and open game without a booking', () => {
+    expect(planRemoval(day, [{ id: 'bk', slot_id: 'a', payment_status: 'pending', status: 'confirmed' }], [], NOW).sessions[0]).toMatchObject({ kind: 'pending', slotIds: ['a'] });
+    expect(planRemoval(day, [], [game({ status: 'scheduled' })], NOW).sessions[0]).toMatchObject({ kind: 'game', slotIds: ['a', 'b', 'c'] });
+  });
+  it('never offers to cancel a session that starts outside the filter', () => {
+    const p = planRemoval(day.slice(1), [], [game({})], NOW);
+    expect(p).toEqual({ free: ['d'], sessions: [], kept: ['b', 'c'] });
+  });
+  it('keeps the history: past games and past bookings, even cancelled', () => {
+    const past = [slot('a', '2026-12-01T10:00'), slot('z', '2026-12-01T12:00'), slot('f', '2026-12-01T13:00')];
+    const p = planRemoval(past, [{ id: 'x', slot_id: 'z', payment_status: 'failed', status: 'cancelled' }],
+      [game({ status: 'completed', scheduled_at: '2026-12-01T10:00:00+00:00', scheduled_end_at: '2026-12-01T11:30:00+00:00' })], NOW);
+    expect(p).toEqual({ free: ['f'], sessions: [], kept: ['a', 'z'] });
+  });
+  it('a cancelled game leaves the slots free', () => {
+    expect(planRemoval(day, [], [game({ status: 'cancelled' })], NOW).free).toHaveLength(4);
+  });
+  it('keeps the slots when the booking of the game was not found', () => {
+    expect(planRemoval(day, [], [game({ booking_id: 'missing' })], NOW).kept).toEqual(['a', 'b', 'c']);
+  });
+});
