@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Save, MapPin, Phone, Mail, Check, X, Upload, Camera, Pencil, AlertCircle, Plus, Trash2, Calendar, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
 import { supabase } from '@/lib/supabase-gestor';
 import { CreateSchedule } from './CreateSchedule';
 
@@ -148,8 +149,8 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     setEditCourts(courts.map(c => ({
       id: c.id,
       name: c.name ?? '',
-      sportType: c.sport_type ?? 'society',
-      surface: c.surface ?? 'Grama sintética',
+      sportType: c.sport_type ?? 'futevolei',
+      surface: c.surface ?? 'Areia',
       pricePerHour: String(c.price_per_hour ?? 120),
       isActive: c.is_active !== false,
     })));
@@ -202,7 +203,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
 
   // ── Court handlers ────────────────────────────────────────
   function addCourt() {
-    setEditCourts(prev => [...prev, { name: '', sportType: 'society', surface: 'Grama sintética', pricePerHour: '120', isActive: true, isNew: true }]);
+    setEditCourts(prev => [...prev, { name: '', sportType: 'futevolei', surface: 'Areia', pricePerHour: '120', isActive: true, isNew: true }]);
   }
   function updateCourt(idx: number, field: 'name' | 'sportType' | 'surface' | 'pricePerHour' | 'isActive', value: string | boolean) {
     setEditCourts(prev => prev.map((c, i) => i === idx ? { ...c, [field]: value } : c));
@@ -447,7 +448,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Descrição</label>
                 <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3}
-                  placeholder="Ex: Clube com 2 quadras society e 1 futsal, vestiário, estacionamento e lanchonete. Atendemos de segunda a domingo das 7h às 23h."
+                  placeholder="Ex: Clube com 2 quadras de futevôlei e 1 de beach tennis, vestiário, estacionamento e lanchonete. Atendemos de segunda a domingo das 7h às 23h."
                   className="w-full px-4 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm resize-none placeholder:text-gray-300 placeholder:text-xs" />
               </div>
             </div>
@@ -577,7 +578,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                     <div>
                       <label className="block text-xs font-semibold text-gray-600 mb-1">Nome</label>
                       <input type="text" value={c.name} onChange={e => updateCourt(idx, 'name', e.target.value)}
-                        placeholder="Ex: Quadra Society 1"
+                        placeholder="Ex: Quadra de Areia 1"
                         className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm" />
                     </div>
 
@@ -586,7 +587,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                         <label className="block text-xs font-semibold text-gray-600 mb-1">Modalidade</label>
                         <select value={c.sportType} onChange={e => updateCourt(idx, 'sportType', e.target.value)}
                           className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm bg-white">
-                          {SPORT_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                          {SPORT_TYPES.filter(t => ACTIVE_SPORTS.includes(t.id) || t.id === c.sportType).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                         </select>
                       </div>
                       <div>

@@ -1,17 +1,19 @@
 // Native port of src/app/components/LevelQuiz.tsx (web): the 5-question
-// futevôlei level quiz, one question at a time, then the starting level.
+// level quiz, one question at a time, then the starting level.
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, ChevronLeft, RotateCcw } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
-import { FUTEVOLEI_QUIZ, formatLevel, levelCategory, quizRating } from '@/lib/shared';
+import { FUTEVOLEI_QUIZ, formatLevel, levelCategory, quizFor, quizRating } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
 
 export type QuizAnswers = (number | null)[];
 export const emptyQuizAnswers = (): QuizAnswers => FUTEVOLEI_QUIZ.map(() => null);
 
 interface Props {
+  /** 'futevolei' (default) or 'beach_tennis' */
+  sport?: string;
   answers: QuizAnswers;
   onChange: (answers: QuizAnswers) => void;
   /** Profile only: confirm button under the result */
@@ -19,7 +21,8 @@ interface Props {
   confirming?: boolean;
 }
 
-export function LevelQuiz({ answers, onChange, onConfirm, confirming }: Props) {
+export function LevelQuiz({ sport = 'futevolei', answers, onChange, onConfirm, confirming }: Props) {
+  const quiz = quizFor(sport);
   const firstOpen = answers.findIndex(a => a === null);
   const [current, setCurrent] = useState(firstOpen === -1 ? 0 : firstOpen);
   const result = quizRating(answers);
@@ -66,13 +69,13 @@ export function LevelQuiz({ answers, onChange, onConfirm, confirming }: Props) {
     );
   }
 
-  const q = FUTEVOLEI_QUIZ[current];
+  const q = quiz[current];
   return (
     <View className="gap-4">
       <View>
         <View className="flex-row items-center justify-between mb-2">
           <Text className="text-xs font-semibold text-violet-600 uppercase tracking-wide">
-            Pergunta {current + 1} de {FUTEVOLEI_QUIZ.length}
+            Pergunta {current + 1} de {quiz.length}
           </Text>
           {current > 0 && (
             <Pressable onPress={() => setCurrent(c => c - 1)} className="flex-row items-center" hitSlop={8}>
@@ -82,7 +85,7 @@ export function LevelQuiz({ answers, onChange, onConfirm, confirming }: Props) {
           )}
         </View>
         <View className="flex-row gap-1">
-          {FUTEVOLEI_QUIZ.map((_, i) => (
+          {quiz.map((_, i) => (
             <View key={i} className={`h-1 flex-1 rounded-full ${answers[i] !== null || i === current ? 'bg-violet-600' : 'bg-gray-200'}`} />
           ))}
         </View>

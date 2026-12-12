@@ -23,11 +23,11 @@ const toRows = (data: any[] | null): RankingRow[] =>
     location: r.profiles?.location ?? null,
   }));
 
-export async function fetchRankings(): Promise<RankingRow[]> {
+export async function fetchRankings(sport: string): Promise<RankingRow[]> {
   const { data, error } = await supabase
     .from('player_ratings')
     .select('player_id, rating, matches_played, profiles(name, avatar_url, location)')
-    .eq('sport_type', 'futevolei')
+    .eq('sport_type', sport)
     .order('rating', { ascending: false })
     .limit(500);
   if (error) throw error;
@@ -39,14 +39,14 @@ export interface VenueOption {
   name: string;
 }
 
-/** Clubs where the user played futevôlei (options for the "Clube" scope). */
-export async function fetchMyFutevoleiVenues(userId: string): Promise<VenueOption[]> {
+/** Clubs where the user played the sport (options for the "Clube" scope). */
+export async function fetchMyVenues(userId: string, sport: string): Promise<VenueOption[]> {
   const { data, error } = await supabase.from('game_players').select('games(sport_type, courts(venue_id, venues(id, name)))').eq('player_id', userId);
   if (error) throw error;
   const byId: Record<string, VenueOption> = {};
   for (const row of (data ?? []) as any[]) {
     const g = row.games;
-    if (g?.sport_type !== 'futevolei') continue;
+    if (g?.sport_type !== sport) continue;
     const v = g?.courts?.venues;
     if (v?.id) byId[v.id] = { id: v.id, name: v.name };
   }
@@ -54,8 +54,8 @@ export async function fetchMyFutevoleiVenues(userId: string): Promise<VenueOptio
 }
 
 /** Ranking of players with 10+ confirmed matches who played at a club. */
-export async function fetchClubRankings(venueId: string): Promise<RankingRow[]> {
-  const { data: games } = await supabase.from('games').select('id, courts(venue_id)').eq('sport_type', 'futevolei');
+export async function fetchClubRankings(venueId: string, sport: string): Promise<RankingRow[]> {
+  const { data: games } = await supabase.from('games').select('id, courts(venue_id)').eq('sport_type', sport);
   const gameIds = ((games ?? []) as any[]).filter(g => g.courts?.venue_id === venueId).map(g => g.id);
   if (!gameIds.length) return [];
   const { data: roster } = await supabase.from('game_players').select('player_id').in('game_id', gameIds);
@@ -64,7 +64,7 @@ export async function fetchClubRankings(venueId: string): Promise<RankingRow[]> 
   const { data, error } = await supabase
     .from('player_ratings')
     .select('player_id, rating, matches_played, profiles(name, avatar_url, location)')
-    .eq('sport_type', 'futevolei')
+    .eq('sport_type', sport)
     .in('player_id', playerIds)
     .gte('matches_played', PROVISIONAL_MATCHES_THRESHOLD)
     .order('rating', { ascending: false });
@@ -83,6 +83,7 @@ export interface FeedItem {
   gameId: string;
   date: string | null;
   venueName: string;
+  sport: string;
   sets: { a: number; b: number }[];
   teamA: FeedPerson[];
   teamB: FeedPerson[];
@@ -100,7 +101,7 @@ export async function fetchFeed(): Promise<FeedItem[]> {
   if (!results?.length) return [];
   const gameIds = results.map(r => r.game_id);
   const [{ data: games }, { data: players }] = await Promise.all([
-    supabase.from('games').select('id, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
+    supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
     supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', gameIds),
   ]);
   const playerIds = [...new Set((players ?? []).map(p => p.player_id))];
@@ -122,6 +123,7 @@ export async function fetchFeed(): Promise<FeedItem[]> {
       gameId: r.game_id,
       date: game?.scheduled_at ?? null,
       venueName: game?.courts?.venues?.name ?? game?.courts?.name ?? '',
+      sport: game?.sport_type ?? '',
       sets: r.sets ?? [],
       teamA,
       teamB,

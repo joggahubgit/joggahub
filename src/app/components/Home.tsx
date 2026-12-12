@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '../lib/features';
 import { UpcomingClassCard, useUpcomingClasses } from './classes/UpcomingClassCards';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
+import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
 import { formatBRL } from '@/app/lib/classSchedule';
@@ -309,6 +310,7 @@ export default function Home() {
       // Só arenas visíveis ao público (a arena de demonstração fica escondida)
       .select('id, court_id, price_per_player, max_players, current_players, skill_level, is_open, scheduled_at, status, courts!inner(venues!inner(is_public))')
       .eq('courts.venues.is_public', true)
+      .in('courts.sport_type', ACTIVE_SPORTS)
       .eq('is_open', true)
       .in('status', ['scheduled', 'confirmed_booking'])
       .gte('scheduled_at', nowIso)
@@ -336,6 +338,7 @@ export default function Home() {
         .from('courts')
         .select('id, venue_id, images')
         .in('venue_id', venueRows.map(v => v.id))
+        .in('sport_type', ACTIVE_SPORTS)
         .neq('is_active', false);
 
       const courtsByVenue: Record<string, any[]> = {};
@@ -490,7 +493,7 @@ export default function Home() {
               const isConfirmed = (isFull || game.status === 'confirmed_booking') && !isPendingPayment;
               const isPendingResults = game.status === 'pending_results';
 
-              const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei' };
+              const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis' };
               const spotsLeft = game.maxPlayers - game.currentPlayers;
 
               return { at: game.scheduledAt, key: `g_${game.id}`, node: (

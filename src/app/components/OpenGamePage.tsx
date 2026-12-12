@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { redirectToCheckout, calcFees } from '@/app/lib/checkout';
 import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import ScheduledStatusBanner, { useMyScheduledPayment } from './payments/ScheduledStatusBanner';
-import { PLAYER_CANCEL_CUTOFF_HOURS, CAPTURE_CUTOFF_HOURS, getMinPlayersForSport } from '@/app/lib/gameConfig';
+import { hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, CAPTURE_CUTOFF_HOURS, getMinPlayersForSport } from '@/app/lib/gameConfig';
 import GameResultSubmit from './GameResultSubmit';
 import BottomNav from './BottomNav';
 import { wallMs, wallNowMs } from '@/app/lib/wallClock';
@@ -314,7 +314,7 @@ export default function OpenGamePage() {
         mode: 'join_self',
         captureManual: true,
         payMode: 'split',
-        ...(courtSport === 'futevolei' ? { team: pendingTeam } : {}),
+        ...(hasTeams(courtSport) ? { team: pendingTeam } : {}),
       });
     } catch (e: any) {
       setJoinError(e.message);
@@ -360,7 +360,7 @@ export default function OpenGamePage() {
         gamePayMode,
         currentPlayers,
         maxPlayers,
-        ...(courtSport === 'futevolei' ? { team: pendingTeam } : {}),
+        ...(hasTeams(courtSport) ? { team: pendingTeam } : {}),
       },
     });
   }
@@ -441,7 +441,7 @@ export default function OpenGamePage() {
         setJoining(true);
         // The server validates and enrolls (and notifies the other players).
         const { data: joined, error: joinErr } = await supabase.functions.invoke('join-free-game', {
-          body: { gameId: id, ...(courtSport === 'futevolei' ? { team } : {}) },
+          body: { gameId: id, ...(hasTeams(courtSport) ? { team } : {}) },
         });
         if (joinErr || joined?.error) {
           const body = await (joinErr as any)?.context?.json?.().catch(() => null);
@@ -471,7 +471,7 @@ export default function OpenGamePage() {
             mode: 'join_self',
             captureManual: true,
             payMode: 'split',
-            ...(courtSport === 'futevolei' ? { team } : {}),
+            ...(hasTeams(courtSport) ? { team } : {}),
           });
         } catch (e: any) {
           setJoinError(e.message);
@@ -563,14 +563,14 @@ export default function OpenGamePage() {
       )}
 
       {!loading && <div className="overflow-y-auto pb-24">
-        {/* Futevôlei: real result registration + rating update — stays visible after
+        {/* Futevôlei and beach tennis: real result registration + rating update — stays visible after
             the game is marked completed so the confirmed scoreboard doesn't disappear */}
-        {(gameStatus === 'pending_results' || gameStatus === 'completed') && courtSport === 'futevolei' && (isOrganizer || isEnrolled) && (
-          <GameResultSubmit gameId={id!} players={gamePlayerRoster} currentUserId={currentUserId} />
+        {(gameStatus === 'pending_results' || gameStatus === 'completed') && hasTeams(courtSport) && (isOrganizer || isEnrolled) && (
+          <GameResultSubmit gameId={id!} sport={courtSport} players={gamePlayerRoster} currentUserId={currentUserId} />
         )}
 
         {/* Other sports: unchanged static MVP banners (no real submission flow yet) */}
-        {gameStatus === 'pending_results' && courtSport !== 'futevolei' && isOrganizer && (
+        {gameStatus === 'pending_results' && !hasTeams(courtSport) && isOrganizer && (
           <div className="mx-5 mt-4 bg-orange-50 border border-orange-300 rounded-2xl px-4 py-3 flex items-center gap-3">
             <Zap className="w-5 h-5 text-orange-500 flex-shrink-0" />
             <div className="flex-1 min-w-0">
@@ -580,7 +580,7 @@ export default function OpenGamePage() {
           </div>
         )}
 
-        {gameStatus === 'pending_results' && courtSport !== 'futevolei' && isEnrolled && !isOrganizer && (
+        {gameStatus === 'pending_results' && !hasTeams(courtSport) && isEnrolled && !isOrganizer && (
           <div className="mx-5 mt-4 bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex items-center gap-3">
             <Zap className="w-5 h-5 text-amber-500 flex-shrink-0" />
             <div className="flex-1 min-w-0">
@@ -805,7 +805,7 @@ export default function OpenGamePage() {
               );
             };
 
-            if (courtSport === 'futevolei' && maxPlayers === 4) {
+            if (hasTeams(courtSport) && maxPlayers === 4) {
               // Group by each player's REAL team (from game_players.team), not by array
               // position — fetch order is by row id (random UUID), not join/team order.
               const teamAIndices = players.map((p, i) => ({ p, i })).filter(x => (x.p.team ?? 'a') === 'a').map(x => x.i);

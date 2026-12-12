@@ -4,6 +4,7 @@ import { ArrowLeft, GraduationCap, Search, CalendarDays, MapPin, Users } from 'l
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { classLevelLabel, formatBRL } from '../../lib/classSchedule';
+import { ACTIVE_SPORTS } from '../../lib/gameConfig';
 import { normalizeText } from '../../lib/citySearch';
 import BottomNav from '../BottomNav';
 
@@ -43,6 +44,7 @@ export default function ClassesPage() {
         supabase.from('classes')
           .select('id, title, coach_name, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues!inner(name, city, is_public), courts(name)')
           .eq('venues.is_public', true)
+          .in('sport_type', ACTIVE_SPORTS)
           .eq('status', 'active')
           .eq('kind', 'course')
           .gte('end_date', todayStr())

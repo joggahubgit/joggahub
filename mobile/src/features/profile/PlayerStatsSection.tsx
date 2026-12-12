@@ -8,7 +8,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import { useQuery } from '@tanstack/react-query';
 import { Coins } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
-import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, wallDate, wallTime } from '@/lib/shared';
+import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, teamSportLabel, teamSportName, wallDate, wallTime } from '@/lib/shared';
 import { fetchPlayerStats, type PersonRef, type ResultStatus } from './api';
 import palette from '../../../tailwind.palette';
 
@@ -119,8 +119,8 @@ function EfficacyRing({ efficacy }: { efficacy: number }) {
   );
 }
 
-export function PlayerStatsSection({ userId, version = 0 }: { userId: string; version?: number }) {
-  const q = useQuery({ queryKey: ['playerStats', userId, version], queryFn: () => fetchPlayerStats(userId) });
+export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: string; sport: string; version?: number }) {
+  const q = useQuery({ queryKey: ['playerStats', userId, sport, version], queryFn: () => fetchPlayerStats(userId, sport) });
 
   if (q.isPending) {
     return (
@@ -161,9 +161,9 @@ export function PlayerStatsSection({ userId, version = 0 }: { userId: string; ve
   return (
     <View className="mx-5 mb-3 gap-3">
       <View className="bg-white rounded-2xl border border-gray-200 p-5">
-        <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · Futevôlei</Text>
+        <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(sport)}</Text>
         {rating === null ? (
-          <Text className="text-sm text-gray-500">Ainda sem partidas de futevôlei registradas.</Text>
+          <Text className="text-sm text-gray-500">Ainda sem partidas de {teamSportName(sport)} registradas.</Text>
         ) : (
           <>
             <View className="flex-row items-center justify-between mb-1">

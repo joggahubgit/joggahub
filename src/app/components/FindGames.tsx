@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, Users, Clock, Search, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
+import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
 import { wallNowIso } from '@/app/lib/wallClock';
 
 interface GameCard {
@@ -38,6 +39,7 @@ export default function FindGames() {
         // Só arenas visíveis ao público (a arena de demonstração fica escondida)
         .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, status, courts!inner(venues!inner(is_public))')
         .eq('courts.venues.is_public', true)
+        .in('courts.sport_type', ACTIVE_SPORTS)
         .eq('is_open', true)
         .in('status', ['scheduled', 'confirmed_booking'])
         .gte('scheduled_at', wallNowIso())

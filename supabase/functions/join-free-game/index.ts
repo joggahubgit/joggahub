@@ -4,6 +4,7 @@
 // Replaces the browser inserting into game_players directly.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { hasTeams } from '../_shared/setRules.ts';
 import { CAPTURE_CUTOFF_HOURS, UserError, corsHeaders, json, playerRule, wallMs, wallNowMs } from '../_shared/checkout.ts';
 
 serve(async (req) => {
@@ -60,7 +61,7 @@ serve(async (req) => {
     if ((roster?.length ?? 0) >= game.max_players) throw new UserError('A partida já está completa.');
 
     let team: 'a' | 'b' | null = null;
-    if (game.sport_type === 'futevolei') {
+    if (hasTeams(game.sport_type)) {
       team = rawTeam === 'b' ? 'b' : 'a';
       const perTeam = Math.floor(game.max_players / 2);
       const inTeam = (roster ?? []).filter((p: { team: string | null }) => (p.team ?? 'a') === team).length;

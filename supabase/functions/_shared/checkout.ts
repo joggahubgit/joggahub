@@ -22,6 +22,7 @@ const SPORT_PLAYER_RULES: Record<string, { min: number; max: number }> = {
   society: { min: 10, max: 18 },
   futsal: { min: 10, max: 18 },
   futevolei: { min: 4, max: 4 },
+  beach_tennis: { min: 4, max: 4 },
 };
 const FALLBACK_PLAYER_RULE = { min: 4, max: 8 };
 export const playerRule = (sport: string) => SPORT_PLAYER_RULES[sport] ?? FALLBACK_PLAYER_RULE;
@@ -30,7 +31,7 @@ export const playerRule = (sport: string) => SPORT_PLAYER_RULES[sport] ?? FALLBA
 export const CAPTURE_CUTOFF_HOURS = 2;
 
 export const SPORT_LABELS: Record<string, string> = {
-  football: 'Futebol', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei',
+  football: 'Futebol', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis',
 };
 
 /** Service fee: 8% + R$2,50 per transaction (same as before). */

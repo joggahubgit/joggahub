@@ -4,6 +4,8 @@ import { Check, ChevronRight, Camera, Loader2, Zap } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { quizRating } from '@/app/lib/futevoleiQuiz';
+import { SportTabs } from './SportTabs';
+import { TEAM_SPORTS, teamSportName } from '@/app/lib/gameConfig';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from './LevelQuiz';
 import {
   POSITION_OPTIONS as POSITIONS, FOOT_OPTIONS, DAY_OPTIONS as DAYS, PERIOD_OPTIONS as PERIODS,
@@ -16,7 +18,7 @@ export default function Onboarding() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState(1);
-  // The futevôlei level step only exists for players without a rating yet —
+  // The level step only exists for players without a rating yet —
   // once set, it can only go down (Profile → Ajustar nível) or move with matches
   const [hasRating, setHasRating] = useState(false);
   const TOTAL_STEPS = hasRating ? 3 : 4;
@@ -24,8 +26,8 @@ export default function Onboarding() {
   useEffect(() => {
     if (!user) return;
     supabase.from('player_ratings').select('player_id')
-      .eq('player_id', user.id).eq('sport_type', 'futevolei').maybeSingle()
-      .then(({ data }) => setHasRating(!!data));
+      .eq('player_id', user.id).in('sport_type', TEAM_SPORTS).limit(1)
+      .then(({ data }) => setHasRating(!!data?.length));
   }, [user?.id]);
   const [saving, setSaving] = useState(false);
   const [cityValid, setCityValid] = useState(false);
@@ -45,7 +47,8 @@ export default function Onboarding() {
   const [days, setDays] = useState<string[]>(profile?.availability?.days ?? []);
   const [periods, setPeriods] = useState<string[]>(profile?.availability?.periods ?? []);
 
-  // Step 4 (optional — futevôlei only, for now)
+  // Step 4 (optional — one sport here; the other one can be set in Profile)
+  const [quizSport, setQuizSport] = useState('futevolei');
   const [quizAnswers, setQuizAnswers] = useState<QuizAnswers>(emptyQuizAnswers);
 
   function toggleDay(d: string) {
@@ -115,14 +118,14 @@ export default function Onboarding() {
         await supabase.rpc('increment_xp', { user_id: user.id, amount: 20 });
       }
 
-      // Self-declared starting level for futevôlei — only when the player has
+      // Self-declared starting level — only when the player has
       // none yet (the step is hidden otherwise). declare_initial_rating also
       // writes the baseline history point and enforces the 5.5 cap server-side.
       // Skipped or unfinished quiz → nothing declared (first match starts at 1.5).
       const quiz = quizRating(quizAnswers);
       if (quiz && !hasRating) {
         const { error: ratingErr } = await supabase.rpc('declare_initial_rating', {
-          p_sport: 'futevolei',
+          p_sport: quizSport,
           p_rating: quiz.rating,
         });
         // Profile is already saved — a failed level isn't worth blocking on
@@ -350,17 +353,18 @@ export default function Onboarding() {
           </div>
         )}
 
-        {/* ── Step 4: Nível no futevôlei (opcional) ── */}
+        {/* ── Step 4: Nível no esporte (opcional) ── */}
         {step === 4 && (
           <div className="flex flex-col gap-6 flex-1">
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">Qual seu nível no futevôlei?</h2>
+              <h2 className="text-2xl font-bold text-gray-900">Qual seu nível no {teamSportName(quizSport)}?</h2>
               <p className="text-gray-500 mt-1">
-                5 perguntas rápidas pra começar sua pontuação num lugar justo — ela se ajusta sozinha conforme você joga. Pode pular se não joga futevôlei.
+                5 perguntas rápidas pra começar sua pontuação num lugar justo — ela se ajusta sozinha conforme você joga. Pode pular se não joga.
               </p>
             </div>
 
-            <LevelQuiz answers={quizAnswers} onChange={setQuizAnswers} />
+            <SportTabs value={quizSport} onChange={s => { setQuizSport(s); setQuizAnswers(emptyQuizAnswers()); }} />
+            <LevelQuiz key={quizSport} sport={quizSport} answers={quizAnswers} onChange={setQuizAnswers} />
           </div>
         )}
 

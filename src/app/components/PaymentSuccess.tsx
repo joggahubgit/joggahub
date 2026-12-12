@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Loader2, Share2, Copy } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { notify, notifyGamePlayers } from '@/app/lib/notify';
-import { getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
+import { hasTeams, getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
 import { sendEmail, bookingConfirmedEmail } from '@/app/lib/emailTemplates';
 import { formatBRL, wallDateTimeLabel } from '@/app/lib/classSchedule';
 
@@ -253,7 +253,7 @@ export default function PaymentSuccess() {
               player_id: userId,
               player_name: profile?.name ?? 'Organizador',
               paid: true,
-              ...(courtSport === 'futevolei' ? { team: 'a' } : {}),
+              ...(hasTeams(courtSport) ? { team: 'a' } : {}),
             }).then(() => {});
 
             setPrivateGameId(gameRow.id);
@@ -312,7 +312,7 @@ export default function PaymentSuccess() {
             player_id: playerId,
             player_name: playerName,
             paid: true,
-            ...(courtSport === 'futevolei' ? { team: 'a' } : {}),
+            ...(hasTeams(courtSport) ? { team: 'a' } : {}),
           });
 
           if (orgInsertErr && orgInsertErr.code !== '23505') {

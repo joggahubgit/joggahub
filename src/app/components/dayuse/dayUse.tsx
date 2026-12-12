@@ -6,6 +6,7 @@ import { Clock, Sun, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '../../lib/features';
 import { formatBRL } from '../../lib/classSchedule';
+import { ACTIVE_SPORTS } from '../../lib/gameConfig';
 import { wallDate, wallTime } from '../../lib/wallClock';
 
 export interface DayUseCard {
@@ -27,14 +28,14 @@ export function wallNowText() {
   return new Date().toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' }).replace(' ', 'T');
 }
 
-export const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei' };
+export const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis' };
 
 /** Day uses ativos que ainda não começaram (opcional: de uma quadra / de um dia). */
 export async function fetchOpenDayUses(opts: { courtId?: string; date?: string } = {}): Promise<DayUseCard[]> {
   if (!CLASSES_ENABLED) return [];
   let q = supabase.from('classes')
     .select('id, title, sport_type, capacity, enrolled_count, price, court_id, start_date, venues!inner(name, is_public), courts(name), class_sessions(starts_at, ends_at)')
-    .eq('kind', 'day_use').eq('status', 'active').eq('venues.is_public', true);
+    .eq('kind', 'day_use').eq('status', 'active').eq('venues.is_public', true).in('sport_type', ACTIVE_SPORTS);
   if (opts.courtId) q = q.eq('court_id', opts.courtId);
   if (opts.date) q = q.eq('start_date', opts.date);
   else q = q.gte('start_date', wallNowText().substring(0, 10));

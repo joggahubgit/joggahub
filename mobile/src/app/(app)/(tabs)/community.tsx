@@ -13,8 +13,9 @@ import { Text } from '@/components/ui/Text';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ComingSoonBanner } from '@/components/ui/ComingSoonBanner';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { fetchClubRankings, fetchFeed, fetchMyFutevoleiVenues, fetchRankings, type FeedPerson, type RankingRow } from '@/features/community/api';
-import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory } from '@/lib/shared';
+import { SportTabs } from '@/components/SportTabs';
+import { fetchClubRankings, fetchFeed, fetchMyVenues, fetchRankings, type FeedPerson, type RankingRow } from '@/features/community/api';
+import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, teamSportLabel, teamSportName } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
 type Tab = 'feed' | 'ranking' | 'messages';
@@ -141,11 +142,12 @@ export default function Community() {
   const userId = session!.user.id;
   const [tab, setTab] = useState<Tab>('ranking');
   const [scope, setScope] = useState<Scope>('geral');
+  const [sport, setSport] = useState('futevolei');
   const [cityPick, setCityPick] = useState<string | null>(null);
   const [venuePick, setVenuePick] = useState<string | null>(null);
 
-  const rankings = useQuery({ queryKey: ['rankings'], queryFn: fetchRankings });
-  const venues = useQuery({ queryKey: ['myFutevoleiVenues', userId], queryFn: () => fetchMyFutevoleiVenues(userId) });
+  const rankings = useQuery({ queryKey: ['rankings', sport], queryFn: () => fetchRankings(sport) });
+  const venues = useQuery({ queryKey: ['myVenues', userId, sport], queryFn: () => fetchMyVenues(userId, sport) });
   const feed = useQuery({ queryKey: ['feed'], queryFn: fetchFeed });
 
   const all = useMemo(() => rankings.data ?? [], [rankings.data]);
@@ -154,7 +156,7 @@ export default function Community() {
   const defaultCity = profile?.location && all.some(r => r.location === profile.location) ? profile.location : (all.find(r => r.location)?.location ?? '');
   const selectedCity = cityPick ?? defaultCity;
   const selectedVenueId = venuePick ?? venues.data?.[0]?.id ?? '';
-  const club = useQuery({ queryKey: ['clubRankings', selectedVenueId], queryFn: () => fetchClubRankings(selectedVenueId), enabled: !!selectedVenueId && scope === 'clube' });
+  const club = useQuery({ queryKey: ['clubRankings', selectedVenueId, sport], queryFn: () => fetchClubRankings(selectedVenueId, sport), enabled: !!selectedVenueId && scope === 'clube' });
 
   const cityRankings = useMemo(() => all.filter(r => r.location === selectedCity).map((r, i) => ({ ...r, position: i + 1 })), [all, selectedCity]);
   const active = scope === 'geral' ? all : scope === 'cidade' ? cityRankings : (club.data ?? []);
@@ -163,7 +165,7 @@ export default function Community() {
   const visible = !loading && active.length > 0;
   const rest = active.slice(active.length >= 3 ? 3 : 0);
   // Remount the list when the visible ranking changes so the entrance animation replays, like the web.
-  const listKey = `${scope}|${selectedCity}|${selectedVenueId}|${active.length}`;
+  const listKey = `${sport}|${scope}|${selectedCity}|${selectedVenueId}|${active.length}`;
 
   const refresh = () => {
     rankings.refetch();
@@ -202,13 +204,14 @@ export default function Community() {
             {feed.isPending ? (
               <Text className="text-sm text-gray-400">Carregando...</Text>
             ) : !feed.data?.length ? (
-              <Text className="text-sm text-gray-500">{feed.isError ? 'Não foi possível carregar o feed.' : 'Ainda não há partidas de futevôlei confirmadas na comunidade.'}</Text>
+              <Text className="text-sm text-gray-500">{feed.isError ? 'Não foi possível carregar o feed.' : 'Ainda não há partidas confirmadas na comunidade.'}</Text>
             ) : (
               feed.data.map(item => (
                 <View key={item.id} className="bg-white rounded-xl border border-gray-200 p-4">
                   <View className="flex-row items-center gap-1 mb-3">
                     <MapPin size={14} color={palette.gray['400']} />
                     <Text className="text-xs text-gray-400 flex-1" numberOfLines={1}>
+                      {item.sport ? `${teamSportLabel(item.sport)} · ` : ''}
                       {item.venueName}
                       {item.date ? ` · ${feedDate(item.date)}` : ''}
                     </Text>
@@ -228,7 +231,17 @@ export default function Community() {
         {tab === 'ranking' && (
           <View className="py-6">
             <View className="px-6 mb-4">
-              <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Ranking · Futevôlei</Text>
+              <View className="mb-3">
+                <SportTabs
+                  value={sport}
+                  onChange={s => {
+                    setSport(s);
+                    setCityPick(null);
+                    setVenuePick(null);
+                  }}
+                />
+              </View>
+              <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Ranking · {teamSportLabel(sport)}</Text>
               <View className="flex-row gap-2">
                 {(['geral', 'cidade', 'clube'] as Scope[]).map(s => {
                   const on = scope === s;
@@ -249,11 +262,11 @@ export default function Community() {
 
               {scope === 'clube' &&
                 (venues.isPending ? null : !venues.data?.length ? (
-                  <Text className="text-sm text-gray-400 mt-3">Você ainda não jogou futevôlei em nenhum clube.</Text>
+                  <Text className="text-sm text-gray-400 mt-3">Você ainda não jogou {teamSportName(sport)} em nenhum clube.</Text>
                 ) : (
                   <>
                     <SelectField label="Clube" value={selectedVenueId} options={venues.data.map(v => ({ value: v.id, label: v.name }))} onChange={setVenuePick} />
-                    <Text className="text-[12px] text-gray-400 mt-2">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas de futevôlei confirmadas.</Text>
+                    <Text className="text-[12px] text-gray-400 mt-2">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas de {teamSportName(sport)} confirmadas.</Text>
                   </>
                 ))}
             </View>

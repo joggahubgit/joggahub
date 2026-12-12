@@ -8,11 +8,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, BadgeCheck, Calendar, Camera, Edit2, LogOut, MapPin, Settings, Target } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { declareInitialRating, fetchFutevoleiRating, fetchProfileCounts, pickAndUploadAvatar } from '@/features/profile/api';
+import { declareInitialRating, fetchRatings, fetchProfileCounts, pickAndUploadAvatar, type SportRating } from '@/features/profile/api';
+import { SportTabs } from '@/components/SportTabs';
 import { PlayerStatsSection } from '@/features/profile/PlayerStatsSection';
 import { AdjustLevelCard, ProfileCompletenessCard } from '@/features/profile/ProfileCards';
 import { GameCountsGrid, GameInfoRows } from '@/features/profile/GameInfoRows';
-import { FOOT_LABELS, POSITION_LABELS, profileCompleteness } from '@/lib/shared';
+import { FOOT_LABELS, mainTeamSport, POSITION_LABELS, teamSportLabel, teamSportName, profileCompleteness } from '@/lib/shared';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from '@/features/profile/LevelQuiz';
 import palette from '../../../../tailwind.palette';
 
@@ -21,7 +22,13 @@ export default function Profile() {
   const userId = session!.user.id;
   const qc = useQueryClient();
   const counts = useQuery({ queryKey: ['profileCounts', userId], queryFn: () => fetchProfileCounts(userId) });
-  const ratingQ = useQuery({ queryKey: ['futevoleiRating', userId], queryFn: () => fetchFutevoleiRating(userId) });
+  const ratingQ = useQuery({ queryKey: ['ratings', userId], queryFn: () => fetchRatings(userId) });
+
+  // null = not picked yet → the sport the player has played most
+  const [sportPick, setSportPick] = useState<string | null>(null);
+  const ratingSport = sportPick ?? mainTeamSport(ratingQ.data ?? []);
+  const saveRating = (row: { rating: number; matches_played: number }) =>
+    qc.setQueryData<SportRating[]>(['ratings', userId], old => [...(old ?? []).filter(r => r.sport_type !== ratingSport), { ...row, sport_type: ratingSport }]);
 
   const [uploading, setUploading] = useState(false);
   const [avatarError, setAvatarError] = useState('');
@@ -56,8 +63,9 @@ export default function Profile() {
     setSavingLevel(true);
     setLevelError('');
     try {
-      await declareInitialRating(rating);
-      qc.setQueryData(['futevoleiRating', userId], { rating, matches_played: 0 });
+      await declareInitialRating(ratingSport, rating);
+      setSportPick(ratingSport);
+      saveRating({ rating, matches_played: 0 });
       setShowLevelPicker(false);
     } catch (e) {
       setLevelError((e as Error).message || 'Não foi possível definir seu nível.');
@@ -73,7 +81,7 @@ export default function Profile() {
   const avail = profile?.availability;
   const completeness = profileCompleteness(profile);
   const c = counts.data;
-  const rating = ratingQ.data;
+  const rating = ratingQ.data?.find(r => r.sport_type === ratingSport) ?? null;
 
   return (
     <View className="flex-1 bg-gray-50">
@@ -176,10 +184,21 @@ export default function Profile() {
           </View>
         )}
 
-        {/* Futevôlei rating */}
+        {/* Rating — one per sport */}
+        <View className="mx-5 mb-3">
+          <SportTabs
+            value={ratingSport}
+            onChange={s => {
+              setSportPick(s);
+              setShowLevelPicker(false);
+              setLevelError('');
+              setQuizAnswers(emptyQuizAnswers());
+            }}
+          />
+        </View>
         {ratingQ.isPending ? (
           <View className="mx-5 mb-3 bg-white rounded-2xl border border-gray-200 p-5">
-            <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · Futevôlei</Text>
+            <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(ratingSport)}</Text>
             <View className="flex-row items-center gap-1">
               <ActivityIndicator size="small" color={palette.gray['400']} />
               <Text className="text-sm text-gray-400">Carregando...</Text>
@@ -187,15 +206,15 @@ export default function Profile() {
           </View>
         ) : rating == null ? (
           <View className="mx-5 mb-3 bg-white rounded-2xl border border-gray-200 p-5">
-            <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · Futevôlei</Text>
+            <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(ratingSport)}</Text>
             {showLevelPicker ? (
               <View className="gap-2">
-                <LevelQuiz answers={quizAnswers} onChange={setQuizAnswers} onConfirm={setLevel} confirming={savingLevel} />
+                <LevelQuiz sport={ratingSport} answers={quizAnswers} onChange={setQuizAnswers} onConfirm={setLevel} confirming={savingLevel} />
                 {!!levelError && <Text className="text-sm text-red-600">{levelError}</Text>}
               </View>
             ) : (
               <View className="flex-row items-center justify-between">
-                <Text className="text-sm text-gray-500 flex-1">Ainda sem partidas de futevôlei registradas.</Text>
+                <Text className="text-sm text-gray-500 flex-1">Ainda sem partidas de {teamSportName(ratingSport)} registradas.</Text>
                 <Pressable onPress={() => setShowLevelPicker(true)} hitSlop={8} className="ml-2">
                   <Text className="text-sm font-semibold text-violet-600">Definir nível</Text>
                 </Pressable>
@@ -204,11 +223,13 @@ export default function Profile() {
           </View>
         ) : (
           <>
-            <PlayerStatsSection userId={userId} version={statsVersion} />
+            <PlayerStatsSection userId={userId} sport={ratingSport} version={statsVersion} />
             <AdjustLevelCard
+              key={ratingSport}
+              sport={ratingSport}
               currentRating={rating.rating}
               onLowered={r => {
-                qc.setQueryData(['futevoleiRating', userId], { ...rating, rating: r });
+                saveRating({ ...rating, rating: r });
                 setStatsVersion(v => v + 1);
               }}
             />

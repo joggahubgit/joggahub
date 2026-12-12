@@ -1,6 +1,6 @@
 /** Home-screen queries not covered by games/api.ts, ported from Home.tsx (web). */
 import { supabase } from '@/lib/supabase';
-import { wallNowIso } from '@/lib/shared';
+import { ACTIVE_SPORTS, wallNowIso } from '@/lib/shared';
 
 export interface UpcomingBooking {
   id: string;
@@ -94,6 +94,7 @@ export async function fetchVenueCards(): Promise<VenueCard[]> {
     .from('courts')
     .select('id, venue_id, images')
     .in('venue_id', venues.map(v => v.id))
+    .in('sport_type', ACTIVE_SPORTS)
     .neq('is_active', false);
   const byVenue: Record<string, { id: string; images: string[] | null }[]> = {};
   for (const c of courts ?? []) (byVenue[c.venue_id] ??= []).push(c);

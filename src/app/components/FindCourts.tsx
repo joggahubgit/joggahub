@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, Star, SlidersHorizontal, Search, Loader2, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
 import { wallNowIso, wallNowMs } from '@/app/lib/wallClock';
 
 interface CourtRow {
@@ -59,6 +60,7 @@ export default function FindCourts() {
           .from('courts')
           .select('id, name, venue_id, images, is_active, price_per_hour, sport_type, surface, rating, review_count, venues!inner(is_public)')
           .neq('is_active', false)
+          .in('sport_type', ACTIVE_SPORTS)
           .eq('venues.is_public', true); // arena escondida (ex.: demonstração) fica de fora
 
         if (courtError) { setFetchError(courtError.message); setLoading(false); return; }

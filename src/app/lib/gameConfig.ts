@@ -17,8 +17,8 @@ export const DEFAULT_MIN_PLAYERS = 10;
 
 /**
  * Player count rules per sport. Football-family sports fill a full pickup
- * game (10-18); futevôlei is always a closed 2v2 — min and max are both 4,
- * no rotation/waitlist. Any sport not listed falls back to the generic
+ * game (10-18); futevôlei and beach tennis are always a closed 2v2 — min and
+ * max are both 4, no rotation/waitlist. Any sport not listed falls back to the generic
  * small-group default (4 min / 8 max) used before per-sport rules existed.
  */
 const SPORT_PLAYER_RULES: Record<string, { min: number; max: number }> = {
@@ -26,11 +26,36 @@ const SPORT_PLAYER_RULES: Record<string, { min: number; max: number }> = {
   society: { min: 10, max: 18 },
   futsal: { min: 10, max: 18 },
   futevolei: { min: 4, max: 4 },
+  beach_tennis: { min: 4, max: 4 },
 };
 const FALLBACK_PLAYER_RULE = { min: 4, max: 8 };
 
 function playerRuleForSport(sportType: string) {
   return SPORT_PLAYER_RULES[sportType] ?? FALLBACK_PLAYER_RULE;
+}
+
+/**
+ * Sports offered in the app right now. Public lists (courts, games, classes)
+ * and the sport pickers for new courts only show these; to bring Society or
+ * Futsal back, add 'society' / 'futsal' / 'football' here. Courts of other
+ * sports keep working in the gestor panel — they are only hidden from players.
+ */
+export const ACTIVE_SPORTS = ['futevolei', 'beach_tennis'];
+
+/** Sports played 2v2 with Time A / Time B, set scores and a player rating. Mirrored in _shared/setRules.ts. */
+export const TEAM_SPORTS = ['futevolei', 'beach_tennis'];
+export const hasTeams = (sportType: string | null | undefined) => TEAM_SPORTS.includes(sportType ?? '');
+
+/** Lower-case name for the middle of a sentence ("partida de futevôlei"). */
+export const teamSportName = (sportType: string | null | undefined) =>
+  sportType === 'beach_tennis' ? 'beach tennis' : 'futevôlei';
+export const teamSportLabel = (sportType: string | null | undefined) =>
+  sportType === 'beach_tennis' ? 'Beach Tennis' : 'Futevôlei';
+
+/** Which sport's rating to show first: the one the player has played most. */
+export function mainTeamSport(ratings: { sport_type: string; matches_played: number }[]): string {
+  const rows = ratings.filter(r => hasTeams(r.sport_type)).sort((a, b) => b.matches_played - a.matches_played);
+  return rows[0]?.sport_type ?? TEAM_SPORTS[0];
 }
 
 /** Hours before game start within which a player cannot self-cancel. */

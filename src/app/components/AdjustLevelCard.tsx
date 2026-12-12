@@ -6,11 +6,11 @@ import { FUTEVOLEI_LEVELS } from '@/app/lib/futevoleiLevels';
 const MIN_RATING = 0.5;
 
 /**
- * Lets a player lower their own futevôlei rating (e.g. they overestimated
+ * Lets a player lower their own rating in a sport (e.g. they overestimated
  * themselves). Raising only happens through match results — enforced by the
  * lower_my_rating database function, not just this UI.
  */
-export function AdjustLevelCard({ currentRating, onLowered }: { currentRating: number; onLowered: (rating: number) => void }) {
+export function AdjustLevelCard({ sport, currentRating, onLowered }: { sport: string; currentRating: number; onLowered: (rating: number) => void }) {
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -30,7 +30,7 @@ export function AdjustLevelCard({ currentRating, onLowered }: { currentRating: n
     if (choice == null) return;
     setBusy(true);
     setError('');
-    const { error: err } = await supabase.rpc('lower_my_rating', { p_sport: 'futevolei', p_rating: choice });
+    const { error: err } = await supabase.rpc('lower_my_rating', { p_sport: sport, p_rating: choice });
     setBusy(false);
     if (err) {
       setError(err.message || 'Não foi possível ajustar seu nível.');

@@ -5,7 +5,7 @@
  * the backend (cron / edge functions).
  */
 import { supabase } from '@/lib/supabase';
-import { CAPTURE_CUTOFF_HOURS, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs, wallNowIso } from '@/lib/shared';
+import { ACTIVE_SPORTS, CAPTURE_CUTOFF_HOURS, getMinPlayersForSport, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs, wallNowIso } from '@/lib/shared';
 
 const ACTIVE = ['scheduled', 'confirmed_booking'];
 
@@ -137,6 +137,7 @@ export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
     // Só arenas visíveis ao público (a arena de demonstração fica escondida)
     .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, skill_level, courts!inner(venues!inner(is_public))')
     .eq('courts.venues.is_public', true)
+    .in('courts.sport_type', ACTIVE_SPORTS)
     .eq('is_open', true)
     .in('status', ACTIVE)
     .gte('scheduled_at', wallNowIso())
@@ -235,7 +236,7 @@ export async function fetchGameDetail(id: string): Promise<GameDetail | null> {
       name: prof[game.organizer_id]?.name ?? 'Organizador',
       avatarUrl: prof[game.organizer_id]?.avatar_url ?? null,
       paid: orgEntry?.paid ?? true,
-      team: (orgEntry?.team as 'a' | 'b') ?? (sport === 'futevolei' ? 'a' : null),
+      team: (orgEntry?.team as 'a' | 'b') ?? (hasTeams(sport) ? 'a' : null),
       isOrganizer: true,
     },
     ...(gp ?? [])

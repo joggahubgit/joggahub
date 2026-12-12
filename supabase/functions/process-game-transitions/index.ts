@@ -37,6 +37,7 @@
  */
 
 import { wallMs, wallNowMs } from '../_shared/checkout.ts';
+import { deriveOutcome, teamSportName } from '../_shared/setRules.ts';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -54,7 +55,7 @@ const PLATFORM_FEE_FIXED = 2.50;
 
 // Mirrors SPORT_PLAYER_RULES in src/app/lib/gameConfig.ts — keep both in sync.
 const SPORT_MIN_PLAYERS: Record<string, number> = {
-  football: 10, society: 10, futsal: 10, futevolei: 4,
+  football: 10, society: 10, futsal: 10, futevolei: 4, beach_tennis: 4,
 };
 
 // Mirrors the ELO constants in submit-game-result/index.ts — keep both in sync.
@@ -70,44 +71,6 @@ function kFactorFor(matchesPlayed: number): number {
 }
 function clampRating(r: number): number {
   return Math.min(RATING_MAX, Math.max(RATING_MIN, r));
-}
-
-// ── Set-score validation (mirrors src/app/lib/futevoleiSetRules.ts) ──
-interface SetScore { a: number; b: number }
-
-function setTarget(setIndex: number): number {
-  return setIndex < 2 ? 18 : 15;
-}
-
-function isValidSetScore(a: number, b: number, target: number): boolean {
-  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return false;
-  const winner = Math.max(a, b);
-  const diff = Math.abs(a - b);
-  if (diff < 2) return false;
-  if (winner === target) return true;
-  if (winner > target) return diff === 2;
-  return false;
-}
-
-type MatchOutcome =
-  | { status: 'invalid' }
-  | { status: 'draw' }
-  | { status: 'confirmed'; winningTeam: 'a' | 'b' };
-
-function deriveOutcome(sets: SetScore[]): MatchOutcome {
-  if (!Array.isArray(sets) || sets.length < 1 || sets.length > 3) return { status: 'invalid' };
-  let setsA = 0;
-  let setsB = 0;
-  for (let i = 0; i < sets.length; i++) {
-    const s = sets[i];
-    if (!s || typeof s.a !== 'number' || typeof s.b !== 'number') return { status: 'invalid' };
-    if (!isValidSetScore(s.a, s.b, setTarget(i))) return { status: 'invalid' };
-    if (s.a > s.b) setsA++; else setsB++;
-  }
-  if (sets.length === 1) return { status: 'confirmed', winningTeam: setsA > setsB ? 'a' : 'b' };
-  if (setsA >= 2) return { status: 'confirmed', winningTeam: 'a' };
-  if (setsB >= 2) return { status: 'confirmed', winningTeam: 'b' };
-  return { status: 'draw' };
 }
 
 serve(async (req) => {
@@ -803,7 +766,14 @@ serve(async (req) => {
     } else {
       for (const gr of pendingResults ?? []) {
         try {
-          const outcome = deriveOutcome(gr.sets);
+          const { data: resultGame } = await supabase
+            .from('games').select('sport_type').eq('id', gr.game_id).single();
+          if (!resultGame) {
+            results.errors.push(`auto-confirm result ${gr.id}: game not found`);
+            continue;
+          }
+          const sport = resultGame.sport_type as string;
+          const outcome = deriveOutcome(gr.sets, sport);
 
           if (outcome.status !== 'confirmed') {
             await supabase.from('game_results').update({
@@ -832,7 +802,7 @@ serve(async (req) => {
 
           const { data: ratingRows } = await supabase
             .from('player_ratings').select('player_id, rating, matches_played')
-            .eq('sport_type', 'futevolei').in('player_id', playerIds);
+            .eq('sport_type', sport).in('player_id', playerIds);
 
           const ratingMap: Record<string, { rating: number; matches_played: number }> = {};
           for (const pid of playerIds) ratingMap[pid] = { rating: RATING_DEFAULT, matches_played: 0 };
@@ -850,7 +820,7 @@ serve(async (req) => {
           for (const pid of playerIds) {
             await supabase.from('player_ratings').upsert({
               player_id: pid,
-              sport_type: 'futevolei',
+              sport_type: sport,
               rating: newRatings[pid],
               matches_played: ratingMap[pid].matches_played + 1,
               updated_at: new Date().toISOString(),
@@ -858,7 +828,7 @@ serve(async (req) => {
 
             await supabase.from('player_rating_history').insert({
               player_id: pid,
-              sport_type: 'futevolei',
+              sport_type: sport,
               game_id: gr.game_id,
               rating: newRatings[pid],
               matches_played: ratingMap[pid].matches_played + 1,
@@ -878,7 +848,7 @@ serve(async (req) => {
               user_id: pid,
               type: 'rating_updated',
               title: 'Resultado confirmado automaticamente',
-              message: `O time adversário não confirmou em ${RESULT_CONFIRM_TIMEOUT_HOURS}h, então o resultado registrado foi aceito. Seu rating de futevôlei mudou de ${ratingMap[pid].rating.toFixed(2)} para ${newRatings[pid].toFixed(2)}.`,
+              message: `O time adversário não confirmou em ${RESULT_CONFIRM_TIMEOUT_HOURS}h, então o resultado registrado foi aceito. Seu rating de ${teamSportName(sport)} mudou de ${ratingMap[pid].rating.toFixed(2)} para ${newRatings[pid].toFixed(2)}.`,
               game_id: gr.game_id,
             })),
           );

@@ -7,6 +7,8 @@ import {
 import { useAuth } from '@/app/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import PlayerStatsSection from './PlayerStatsSection';
+import { SportTabs } from './SportTabs';
+import { mainTeamSport } from '@/app/lib/gameConfig';
 import BottomNav from './BottomNav';
 import { POSITION_LABELS, FOOT_LABELS, DAY_LABELS, PERIOD_LABELS, profileCompleteness } from '@/app/lib/profileFields';
 
@@ -33,6 +35,7 @@ export default function PublicProfile() {
   const [followLoading, setFollowLoading] = useState(false);
   const [followerCount, setFollowerCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
+  const [ratingSport, setRatingSport] = useState('futevolei');
 
   useEffect(() => {
     // Viewing your own row in the ranking should land on the real (editable) profile.
@@ -49,6 +52,9 @@ export default function PublicProfile() {
       .eq('id', id)
       .maybeSingle()
       .then(({ data }) => setProfile(data as PublicProfileData | null));
+
+    supabase.from('player_ratings').select('sport_type, matches_played').eq('player_id', id)
+      .then(({ data }) => setRatingSport(mainTeamSport(data ?? [])));
 
     Promise.all([
       supabase.from('games').select('id', { count: 'exact', head: true }).eq('organizer_id', id),
@@ -173,8 +179,13 @@ export default function PublicProfile() {
         </div>
       </div>
 
-      {/* Pontuação + jogos + estatísticas de futevôlei */}
-      {id && <PlayerStatsSection userId={id} />}
+      {/* Pontuação + jogos + estatísticas, por esporte */}
+      {id && (
+        <>
+          <div className="mx-5 mb-3"><SportTabs value={ratingSport} onChange={setRatingSport} /></div>
+          <PlayerStatsSection key={ratingSport} userId={id} sport={ratingSport} />
+        </>
+      )}
 
       {/* Stats gerais (todos os esportes) */}
       <div className="mx-5 mb-3">

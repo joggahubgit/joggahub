@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Trophy, XCircle } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { supabase } from '@/lib/supabase';
-import { deriveOutcome, isValidSetScore, setTarget, type SetScore } from '@/lib/shared';
+import { deriveOutcome, isValidSet, matchRuleSummary, setRuleMessage, teamSportName, type SetScore } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
 
 export interface RosterPerson {
@@ -41,7 +41,7 @@ function Avatar({ person, size = 44, text = 'text-sm' }: { person: RosterPerson;
 const sameIds = (a: string[], b: string[]) => a.length === b.length && [...a].sort().every((id, i) => id === [...b].sort()[i]);
 const setsLabel = (sets: SetScore[]) => sets.map(s => `${s.a}-${s.b}`).join(', ');
 
-async function fetchResultData(gameId: string, playerIds: string[]) {
+async function fetchResultData(gameId: string, sport: string, playerIds: string[]) {
   const [{ data: result }, { data: roster }] = await Promise.all([
     supabase.from('game_results').select('id, sets, winner_ids, submitted_by, status').eq('game_id', gameId).maybeSingle(),
     supabase.from('game_players').select('player_id, team').eq('game_id', gameId),
@@ -56,7 +56,7 @@ async function fetchResultData(gameId: string, playerIds: string[]) {
     const { data: hist } = await supabase
       .from('player_rating_history')
       .select('player_id, rating, game_id, created_at')
-      .eq('sport_type', 'futevolei')
+      .eq('sport_type', sport)
       .in('player_id', playerIds)
       .order('created_at', { ascending: true });
     const byPlayer: Record<string, { rating: number; game_id: string | null }[]> = {};
@@ -71,8 +71,8 @@ async function fetchResultData(gameId: string, playerIds: string[]) {
   return { result: (result as GameResultRow | null) ?? null, teamIds, deltas };
 }
 
-function ScoreBoard({ sets, teamIds, personFor, myId }: { sets: SetScore[]; teamIds: { a: string[]; b: string[] }; personFor: (id: string) => RosterPerson; myId: string | null }) {
-  const outcome = deriveOutcome(sets);
+function ScoreBoard({ sport, sets, teamIds, personFor, myId }: { sport: string; sets: SetScore[]; teamIds: { a: string[]; b: string[] }; personFor: (id: string) => RosterPerson; myId: string | null }) {
+  const outcome = deriveOutcome(sets, sport);
   const winner = outcome.status === 'confirmed' ? outcome.winningTeam : null;
   const setsA = sets.filter(s => s.a > s.b).length;
   const setsB = sets.filter(s => s.b > s.a).length;
@@ -131,7 +131,7 @@ function ScoreBoard({ sets, teamIds, personFor, myId }: { sets: SetScore[]; team
 const emptySet = (): SetScore => ({ a: NaN, b: NaN });
 const isEmptySet = (s: SetScore) => Number.isNaN(s.a) && Number.isNaN(s.b);
 
-function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetScore[]) => void; submitting: boolean; error: string }) {
+function SetScoreForm({ sport, onSubmit, submitting, error }: { sport: string; onSubmit: (sets: SetScore[]) => void; submitting: boolean; error: string }) {
   const [sets, setSets] = useState<SetScore[]>([emptySet(), emptySet(), emptySet()]);
   const update = (i: number, field: 'a' | 'b', value: string) => {
     const digits = value.replace(/\D/g, '');
@@ -140,14 +140,14 @@ function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetSco
   const setErrors = sets.map((s, i) => {
     if (isEmptySet(s)) return null;
     if (Number.isNaN(s.a) || Number.isNaN(s.b)) return 'Preencha os dois placares do set';
-    return isValidSetScore(s.a, s.b, setTarget(i)) ? null : `Placar impossível — set vai até ${setTarget(i)}, com vantagem mínima de 2`;
+    return isValidSet(sport, s.a, s.b, i) ? null : setRuleMessage(sport, i);
   });
   let filled = 0;
   while (filled < sets.length && !isEmptySet(sets[filled])) filled++;
   const hasGap = sets.slice(filled).some(s => !isEmptySet(s));
   const toSubmit = sets.slice(0, filled);
   const canSubmit = filled > 0 && !hasGap && !setErrors.some(Boolean);
-  const outcome = canSubmit ? deriveOutcome(toSubmit) : null;
+  const outcome = canSubmit ? deriveOutcome(toSubmit, sport) : null;
   const input = 'flex-1 px-3 py-2 border-2 border-gray-200 rounded-lg text-sm text-center text-gray-900';
 
   return (
@@ -181,11 +181,11 @@ function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetSco
   );
 }
 
-export function GameResultSubmit({ gameId, players, currentUserId }: { gameId: string; players: RosterPerson[]; currentUserId: string | null }) {
+export function GameResultSubmit({ gameId, sport, players, currentUserId }: { gameId: string; sport: string; players: RosterPerson[]; currentUserId: string | null }) {
   const qc = useQueryClient();
   const playerIds = players.map(p => p.id);
   const key = ['gameResult', gameId, playerIds.join(',')];
-  const q = useQuery({ queryKey: key, queryFn: () => fetchResultData(gameId, playerIds) });
+  const q = useQuery({ queryKey: key, queryFn: () => fetchResultData(gameId, sport, playerIds) });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [correcting, setCorrecting] = useState(false);
@@ -293,7 +293,7 @@ export function GameResultSubmit({ gameId, players, currentUserId }: { gameId: s
     return (
       <View className="mx-5 mt-4 bg-gray-100 border border-gray-300 rounded-2xl px-4 py-3">
         <Text className="text-sm font-bold text-gray-800">Resultado inválido</Text>
-        <Text className="text-xs text-gray-500 mt-0.5">O placar registrado ({setsLabel(result.sets)}) não é possível numa partida de futevôlei. Rating não foi alterado.</Text>
+        <Text className="text-xs text-gray-500 mt-0.5">O placar registrado ({setsLabel(result.sets)}) não é possível numa partida de {teamSportName(sport)}. Rating não foi alterado.</Text>
       </View>
     );
   }
@@ -320,7 +320,7 @@ export function GameResultSubmit({ gameId, players, currentUserId }: { gameId: s
             <Text className="text-sm font-bold text-blue-800">Resultado registrado</Text>
             <Text className="text-xs text-blue-600 mt-0.5">Aguardando confirmação do time adversário.</Text>
           </View>
-          {teamIds ? <ScoreBoard sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} /> : <Text className="text-sm font-semibold text-blue-800">{setsLabel(result.sets)}</Text>}
+          {teamIds ? <ScoreBoard sport={sport} sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} /> : <Text className="text-sm font-semibold text-blue-800">{setsLabel(result.sets)}</Text>}
         </View>
       );
     }
@@ -328,7 +328,7 @@ export function GameResultSubmit({ gameId, players, currentUserId }: { gameId: s
       return (
         <View className="mx-5 mt-4 bg-blue-50 border border-blue-200 rounded-2xl px-4 py-4 gap-3">
           <Text className="text-sm font-bold text-blue-800">Qual foi o placar de verdade?</Text>
-          <SetScoreForm onSubmit={submit} submitting={submitting} error={error} />
+          <SetScoreForm sport={sport} onSubmit={submit} submitting={submitting} error={error} />
           <Pressable onPress={() => setCorrecting(false)} className="items-center py-1">
             <Text className="text-xs text-gray-500 font-semibold">Cancelar</Text>
           </Pressable>
@@ -343,7 +343,7 @@ export function GameResultSubmit({ gameId, players, currentUserId }: { gameId: s
             {nameFor(result.submitted_by)} registrou {teamIds ? 'este placar' : <Text className="text-xs font-bold text-blue-600">o placar {setsLabel(result.sets)}</Text>}. Está certo?
           </Text>
         </View>
-        {teamIds && <ScoreBoard sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} />}
+        {teamIds && <ScoreBoard sport={sport} sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} />}
         {!!error && <Text className="text-xs text-red-600">{error}</Text>}
         <View className="flex-row gap-2">
           <Pressable disabled={submitting} onPress={() => setCorrecting(true)} className={`flex-1 bg-white border-2 border-gray-200 py-2.5 rounded-xl items-center ${submitting ? 'opacity-60' : ''}`}>
@@ -365,9 +365,9 @@ export function GameResultSubmit({ gameId, players, currentUserId }: { gameId: s
         <Text className="text-sm font-bold text-gray-900">Registrar placar</Text>
       </View>
       <Text className="text-xs text-gray-500">
-        {teamIds ? `Time A (${teamLabel(teamIds.a)}) × Time B (${teamLabel(teamIds.b)})` : 'Melhor de 3 sets — 18 pontos (15 no 3º), vantagem mínima de 2.'}
+        {teamIds ? `Time A (${teamLabel(teamIds.a)}) × Time B (${teamLabel(teamIds.b)})` : matchRuleSummary(sport)}
       </Text>
-      <SetScoreForm onSubmit={submit} submitting={submitting} error={error} />
+      <SetScoreForm sport={sport} onSubmit={submit} submitting={submitting} error={error} />
     </View>
   );
 }

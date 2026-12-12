@@ -386,4 +386,4 @@ export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: s
   );
 }
 
-const SPORT_NAMES: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei' };
+const SPORT_NAMES: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis' };

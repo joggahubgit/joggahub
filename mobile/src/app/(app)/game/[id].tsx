@@ -20,7 +20,7 @@ import { ScheduledHoldNotice, ScheduledStatusBanner, useMyScheduledPayment } fro
 import { getEnv } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 import { confirmAction } from '@/lib/confirm';
-import { formatBRL, PLAYER_CANCEL_CUTOFF_HOURS } from '@/lib/shared';
+import { formatBRL, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
 const SPORT_LABELS: Record<string, string> = {
@@ -169,7 +169,7 @@ export default function OpenGamePage() {
     try {
       await startCheckout(
         'create-checkout-session',
-        { mode: 'join_self', gameId: g.id, captureManual: true, ...(g.sport === 'futevolei' ? { team } : {}) },
+        { mode: 'join_self', gameId: g.id, captureManual: true, ...(hasTeams(g.sport) ? { team } : {}) },
         { ...display, mode: 'join_self' },
       );
     } catch (e) {
@@ -185,7 +185,7 @@ export default function OpenGamePage() {
     setJoining(true);
     setJoinError('');
     const { data, error } = await supabase.functions.invoke('join-free-game', {
-      body: { gameId: g.id, ...(g.sport === 'futevolei' ? { team } : {}) },
+      body: { gameId: g.id, ...(hasTeams(g.sport) ? { team } : {}) },
     });
     if (error || data?.error) {
       const body = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null);
@@ -297,7 +297,7 @@ export default function OpenGamePage() {
         gamePayMode: g.payMode,
         currentPlayers: String(g.currentPlayers),
         maxPlayers: String(g.maxPlayers),
-        ...(g.sport === 'futevolei' ? { team: pendingTeam } : {}),
+        ...(hasTeams(g.sport) ? { team: pendingTeam } : {}),
       },
     });
   };
@@ -374,7 +374,7 @@ export default function OpenGamePage() {
   };
 
   const playersGrid = () => {
-    if (g.sport === 'futevolei' && g.maxPlayers === 4) {
+    if (hasTeams(g.sport) && g.maxPlayers === 4) {
       const teamA = players.map((p, i) => ({ p, i })).filter(x => (x.p.team ?? 'a') === 'a').map(x => x.i);
       const teamB = players.map((p, i) => ({ p, i })).filter(x => x.p.team === 'b').map(x => x.i);
       let next = g.currentPlayers;
@@ -406,12 +406,12 @@ export default function OpenGamePage() {
         contentContainerClassName="pb-24"
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={palette.violet['600']} />}
       >
-        {/* Futevôlei: real result registration — stays visible after completion so the scoreboard doesn't disappear */}
-        {(status === 'pending_results' || status === 'completed') && g.sport === 'futevolei' && isEnrolled && (
-          <GameResultSubmit gameId={g.id} players={g.players.map(p => ({ id: p.id, name: p.name, avatarUrl: p.avatarUrl }))} currentUserId={userId} />
+        {/* Futevôlei and beach tennis: real result registration — stays visible after completion so the scoreboard doesn't disappear */}
+        {(status === 'pending_results' || status === 'completed') && hasTeams(g.sport) && isEnrolled && (
+          <GameResultSubmit sport={g.sport} gameId={g.id} players={g.players.map(p => ({ id: p.id, name: p.name, avatarUrl: p.avatarUrl }))} currentUserId={userId} />
         )}
 
-        {status === 'pending_results' && g.sport !== 'futevolei' && isOrganizer && (
+        {status === 'pending_results' && !hasTeams(g.sport) && isOrganizer && (
           <View className="mx-5 mt-4 bg-orange-50 border border-orange-300 rounded-2xl px-4 py-3 flex-row items-center gap-3">
             <Zap size={20} color={palette.orange['500']} />
             <View className="flex-1">
@@ -420,7 +420,7 @@ export default function OpenGamePage() {
             </View>
           </View>
         )}
-        {status === 'pending_results' && g.sport !== 'futevolei' && isEnrolled && !isOrganizer && (
+        {status === 'pending_results' && !hasTeams(g.sport) && isEnrolled && !isOrganizer && (
           <View className="mx-5 mt-4 bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex-row items-center gap-3">
             <Zap size={20} color={palette.amber['500']} />
             <View className="flex-1">

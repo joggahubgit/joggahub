@@ -1,13 +1,12 @@
 /**
  * submit-game-result
  *
- * Dupla-a-dupla result confirmation + ELO-style rating update for futevôlei
+ * Dupla-a-dupla result confirmation + ELO-style rating update for the team sports, futevôlei and beach tennis
  * (2v2 closed games — exactly 4 players per game, pre-assigned to Time A /
  * Time B at join time via game_players.team).
  *
- * Players submit actual SET SCORES (best of 3, sets 1–2 to 18, set 3 to 15,
- * win by 2 — see src/app/lib/futevoleiSetRules.ts, mirrored below since
- * Deno can't import the Vite-aliased frontend module). The outcome
+ * Players submit actual SET SCORES (best of 3; the valid scores of each sport
+ * are in _shared/setRules.ts). Each sport has its own rating. The outcome
  * (confirmed winner / draw / invalid) is always derived server-side from
  * the scores — the client never says who won directly.
  *
@@ -26,6 +25,7 @@
  * playerId (the caller) always comes from the verified JWT, never the body.
  */
 
+import { deriveOutcome, hasTeams, teamSportName, type SetScore } from '../_shared/setRules.ts';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -38,49 +38,6 @@ const RATING_SCALE = 1.2; // divisor — a 1.2-point gap ≈ 91% expected win ch
 const RATING_MIN = 0.5;
 const RATING_MAX = 7.0;
 const RATING_DEFAULT = 1.5; // starting point for players who never self-declared a level
-const SPORT = 'futevolei';
-
-// ── Set-score validation (mirrors src/app/lib/futevoleiSetRules.ts) ──
-interface SetScore { a: number; b: number }
-
-function setTarget(setIndex: number): number {
-  return setIndex < 2 ? 18 : 15;
-}
-
-function isValidSetScore(a: number, b: number, target: number): boolean {
-  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return false;
-  const winner = Math.max(a, b);
-  const diff = Math.abs(a - b);
-  if (diff < 2) return false;
-  if (winner === target) return true;
-  if (winner > target) return diff === 2;
-  return false;
-}
-
-type MatchOutcome =
-  | { status: 'invalid' }
-  | { status: 'draw' }
-  | { status: 'confirmed'; winningTeam: 'a' | 'b' };
-
-function deriveOutcome(sets: SetScore[]): MatchOutcome {
-  if (!Array.isArray(sets) || sets.length < 1 || sets.length > 3) return { status: 'invalid' };
-
-  let setsA = 0;
-  let setsB = 0;
-  for (let i = 0; i < sets.length; i++) {
-    const s = sets[i];
-    if (!s || typeof s.a !== 'number' || typeof s.b !== 'number') return { status: 'invalid' };
-    if (!isValidSetScore(s.a, s.b, setTarget(i))) return { status: 'invalid' };
-    if (s.a > s.b) setsA++; else setsB++;
-  }
-
-  if (sets.length === 1) {
-    return { status: 'confirmed', winningTeam: setsA > setsB ? 'a' : 'b' };
-  }
-  if (setsA >= 2) return { status: 'confirmed', winningTeam: 'a' };
-  if (setsB >= 2) return { status: 'confirmed', winningTeam: 'b' };
-  return { status: 'draw' };
-}
 
 function sameSets(a: SetScore[], b: SetScore[]): boolean {
   if (a.length !== b.length) return false;
@@ -133,8 +90,9 @@ serve(async (req) => {
     const { data: game } = await supabase
       .from('games').select('id, sport_type').eq('id', gameId).single();
     if (!game) throw new Error('Partida não encontrada');
-    if (game.sport_type !== SPORT) {
-      throw new Error('Registro de resultado disponível apenas para futevôlei por enquanto');
+    const sport = game.sport_type as string;
+    if (!hasTeams(sport)) {
+      throw new Error('Registro de resultado disponível apenas para futevôlei e beach tennis');
     }
 
     const { data: players } = await supabase
@@ -177,12 +135,12 @@ serve(async (req) => {
           user_id: id,
           type: 'result_pending_confirmation',
           title: 'Confirme o resultado da partida',
-          message: 'Um jogador registrou o placar da sua partida de futevôlei. Confirme se está certo.',
+          message: `Um jogador registrou o placar da sua partida de ${teamSportName(sport)}. Confirme se está certo.`,
           game_id: gameId,
         })),
       );
 
-      const outcome = deriveOutcome(sets);
+      const outcome = deriveOutcome(sets, sport);
       return new Response(JSON.stringify({ status: 'pending', outcome, message: 'Resultado registrado. Aguardando confirmação do time adversário.' }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -210,7 +168,7 @@ serve(async (req) => {
       });
     }
 
-    const outcome = deriveOutcome(existing.sets);
+    const outcome = deriveOutcome(existing.sets, sport);
 
     if (outcome.status !== 'confirmed') {
       // draw or invalid — no rating change
@@ -232,7 +190,7 @@ serve(async (req) => {
 
     const { data: ratingRows } = await supabase
       .from('player_ratings').select('player_id, rating, matches_played')
-      .eq('sport_type', SPORT).in('player_id', playerIds);
+      .eq('sport_type', sport).in('player_id', playerIds);
 
     const ratingMap: Record<string, { rating: number; matches_played: number }> = {};
     for (const id of playerIds) ratingMap[id] = { rating: RATING_DEFAULT, matches_played: 0 };
@@ -250,7 +208,7 @@ serve(async (req) => {
     for (const id of playerIds) {
       await supabase.from('player_ratings').upsert({
         player_id: id,
-        sport_type: SPORT,
+        sport_type: sport,
         rating: newRatings[id],
         matches_played: ratingMap[id].matches_played + 1,
         updated_at: new Date().toISOString(),
@@ -258,7 +216,7 @@ serve(async (req) => {
 
       await supabase.from('player_rating_history').insert({
         player_id: id,
-        sport_type: SPORT,
+        sport_type: sport,
         game_id: gameId,
         rating: newRatings[id],
         matches_played: ratingMap[id].matches_played + 1,
@@ -279,7 +237,7 @@ serve(async (req) => {
         user_id: id,
         type: 'rating_updated',
         title: winnerIds.includes(id) ? 'Vitória confirmada!' : 'Resultado confirmado',
-        message: `Seu rating de futevôlei mudou de ${ratingMap[id].rating.toFixed(2)} para ${newRatings[id].toFixed(2)}.`,
+        message: `Seu rating de ${teamSportName(sport)} mudou de ${ratingMap[id].rating.toFixed(2)} para ${newRatings[id].toFixed(2)}.`,
         game_id: gameId,
       })),
     );

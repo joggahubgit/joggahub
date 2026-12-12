@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { PROVISIONAL_MATCHES_THRESHOLD } from '@/app/lib/futevoleiLevels';
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
+import { teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
+import { SportTabs } from './SportTabs';
 import ComingSoonBanner from './ComingSoonBanner';
 import BottomNav from './BottomNav';
 
@@ -38,6 +40,7 @@ interface FeedItem {
   gameId: string;
   date: string | null;
   venueName: string;
+  sport: string;
   sets: { a: number; b: number }[];
   teamA: FeedPerson[];
   teamB: FeedPerson[];
@@ -67,6 +70,7 @@ export default function Community() {
   // ── Ranking: geral (base list every scope derives from) ──
   const [rankingScope, setRankingScope] = useState<RankingScope>('geral');
   const [allRankings, setAllRankings] = useState<RankingRow[]>([]);
+  const [sport, setSport] = useState('futevolei');
   const [rankingsLoading, setRankingsLoading] = useState(true);
   const [selectedCity, setSelectedCity] = useState<string>('');
 
@@ -82,13 +86,16 @@ export default function Community() {
   const [feedLoading, setFeedLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
+    setRankingsLoading(true);
     supabase
       .from('player_ratings')
       .select('player_id, rating, matches_played, profiles(name, avatar_url, location)')
-      .eq('sport_type', 'futevolei')
+      .eq('sport_type', sport)
       .order('rating', { ascending: false })
       .limit(500)
       .then(({ data }) => {
+        if (cancelled) return;
         const rows: RankingRow[] = (data ?? []).map((r: any, i: number) => {
           const name = r.profiles?.name ?? 'Jogador';
           return {
@@ -108,31 +115,35 @@ export default function Community() {
           setSelectedCity(profile.location);
         } else {
           const firstCity = rows.find(r => r.location)?.location;
-          if (firstCity) setSelectedCity(firstCity);
+          setSelectedCity(firstCity ?? '');
         }
       });
-  }, [profile?.location]);
+    return () => { cancelled = true; };
+  }, [profile?.location, sport]);
 
   useEffect(() => {
     if (!user) { setVenuesLoading(false); return; }
+    let cancelled = false;
     supabase
       .from('game_players')
       .select('games(sport_type, courts(venue_id, venues(id, name, city)))')
       .eq('player_id', user.id)
       .then(({ data }) => {
+        if (cancelled) return;
         const byId: Record<string, VenueOption> = {};
         (data ?? []).forEach((row: any) => {
           const g = row.games;
-          if (g?.sport_type !== 'futevolei') return;
+          if (g?.sport_type !== sport) return;
           const venue = g?.courts?.venues;
           if (venue?.id) byId[venue.id] = { id: venue.id, name: venue.name, city: venue.city ?? null };
         });
         const options = Object.values(byId);
         setVenueOptions(options);
-        if (options.length > 0) setSelectedVenueId(options[0].id);
+        setSelectedVenueId(options[0]?.id ?? '');
         setVenuesLoading(false);
       });
-  }, [user]);
+    return () => { cancelled = true; };
+  }, [user, sport]);
 
   useEffect(() => {
     if (!selectedVenueId) { setClubRankings([]); return; }
@@ -143,7 +154,7 @@ export default function Community() {
       const { data: gamesAtVenue } = await supabase
         .from('games')
         .select('id, courts(venue_id)')
-        .eq('sport_type', 'futevolei');
+        .eq('sport_type', sport);
       const gameIds = (gamesAtVenue ?? [])
         .filter((g: any) => g.courts?.venue_id === selectedVenueId)
         .map((g: any) => g.id);
@@ -158,7 +169,7 @@ export default function Community() {
       const { data: ratingRows } = await supabase
         .from('player_ratings')
         .select('player_id, rating, matches_played, profiles(name, avatar_url, location)')
-        .eq('sport_type', 'futevolei')
+        .eq('sport_type', sport)
         .in('player_id', playerIds)
         .gte('matches_played', PROVISIONAL_MATCHES_THRESHOLD)
         .order('rating', { ascending: false });
@@ -183,7 +194,7 @@ export default function Community() {
 
     load();
     return () => { cancelled = true; };
-  }, [selectedVenueId]);
+  }, [selectedVenueId, sport]);
 
   useEffect(() => {
     let cancelled = false;
@@ -201,7 +212,7 @@ export default function Community() {
 
       const gameIds = results.map(r => r.game_id);
       const [{ data: gamesRows }, { data: playersRows }] = await Promise.all([
-        supabase.from('games').select('id, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
+        supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
         supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', gameIds),
       ]);
       if (cancelled) return;
@@ -237,6 +248,7 @@ export default function Community() {
           gameId: r.game_id,
           date: game?.scheduled_at ?? null,
           venueName: game?.courts?.venues?.name ?? game?.courts?.name ?? '',
+          sport: game?.sport_type ?? '',
           sets: r.sets ?? [],
           teamA,
           teamB,
@@ -277,7 +289,7 @@ export default function Community() {
     if (activeRankingsLoading || activeRankings.length === 0) return;
     const t = requestAnimationFrame(() => requestAnimationFrame(() => setRankingVisible(true)));
     return () => cancelAnimationFrame(t);
-  }, [rankingScope, activeRankingsLoading, activeRankings.length]);
+  }, [rankingScope, sport, activeRankingsLoading, activeRankings.length]);
 
   const messages = [
     { id: 1, type: 'group', name: 'Arena Sports Center', lastMessage: 'Confirmado para hoje às 19h!', time: '10 min', unread: 3, avatar: 'A' },
@@ -312,13 +324,13 @@ export default function Community() {
           {feedLoading ? (
             <p className="text-sm text-gray-400">Carregando...</p>
           ) : feedItems.length === 0 ? (
-            <p className="text-sm text-gray-500">Ainda não há partidas de futevôlei confirmadas na comunidade.</p>
+            <p className="text-sm text-gray-500">Ainda não há partidas confirmadas na comunidade.</p>
           ) : (
             feedItems.map(item => (
               <div key={item.id} className="bg-white rounded-xl border border-gray-200 p-4">
                 <p className="text-xs text-gray-400 flex items-center gap-1 mb-3">
                   <MapPin className="w-3.5 h-3.5" />
-                  {item.venueName}{item.date ? ` · ${formatFeedDate(item.date)}` : ''}
+                  {item.sport ? `${teamSportLabel(item.sport)} · ` : ''}{item.venueName}{item.date ? ` · ${formatFeedDate(item.date)}` : ''}
                 </p>
                 <div className="flex items-center gap-3">
                   <div className={`flex-1 rounded-lg p-3 ${item.winningTeam === 'a' ? 'bg-green-50 border border-green-200' : 'bg-gray-50 border border-gray-100'}`}>
@@ -349,7 +361,8 @@ export default function Community() {
       {activeTab === 'ranking' && (
         <div className="py-6">
           <div className="px-6 mb-4">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Ranking · Futevôlei</p>
+            <div className="mb-3"><SportTabs value={sport} onChange={setSport} /></div>
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Ranking · {teamSportLabel(sport)}</p>
             <div className="flex gap-2">
               {(['geral', 'cidade', 'clube'] as RankingScope[]).map(scope => (
                 <button
@@ -378,7 +391,7 @@ export default function Community() {
 
             {rankingScope === 'clube' && (
               venuesLoading ? null : venueOptions.length === 0 ? (
-                <p className="text-sm text-gray-400 mt-3">Você ainda não jogou futevôlei em nenhum clube.</p>
+                <p className="text-sm text-gray-400 mt-3">Você ainda não jogou {teamSportName(sport)} em nenhum clube.</p>
               ) : (
                 <>
                   <select
@@ -388,7 +401,7 @@ export default function Community() {
                   >
                     {venueOptions.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                   </select>
-                  <p className="text-[11px] text-gray-400 mt-2">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas de futevôlei confirmadas.</p>
+                  <p className="text-[11px] text-gray-400 mt-2">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas de {teamSportName(sport)} confirmadas.</p>
                 </>
               )
             )}

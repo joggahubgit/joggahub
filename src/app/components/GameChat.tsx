@@ -4,6 +4,7 @@ import { ArrowLeft, Send, Loader2 } from 'lucide-react';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
+import { SPORT_LABELS } from './dayuse/dayUse';
 
 interface ChatMessage {
   id: string;
@@ -77,7 +78,7 @@ export default function GameChat() {
         .eq('id', id)
         .maybeSingle();
       if (!cancelled && game) {
-        const sport = game.sport_type === 'futevolei' ? 'Futevôlei' : game.sport_type;
+        const sport = SPORT_LABELS[game.sport_type] ?? 'Partida';
         const courtPart = (game as any).courts?.name ? ` · ${(game as any).courts.name}` : '';
         const whenPart = game.scheduled_at ? ` · ${formatGameDateTime(game.scheduled_at)}` : '';
         setGameLabel(`${sport}${courtPart}${whenPart}`);

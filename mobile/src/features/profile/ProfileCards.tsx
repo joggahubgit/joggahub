@@ -61,7 +61,7 @@ export function ProfileCompletenessCard({
 
 const MIN_RATING = 0.5;
 
-export function AdjustLevelCard({ currentRating, onLowered }: { currentRating: number; onLowered: (rating: number) => void }) {
+export function AdjustLevelCard({ sport, currentRating, onLowered }: { sport: string; currentRating: number; onLowered: (rating: number) => void }) {
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,7 +78,7 @@ export function AdjustLevelCard({ currentRating, onLowered }: { currentRating: n
     setBusy(true);
     setError('');
     try {
-      await lowerMyRating(choice);
+      await lowerMyRating(sport, choice);
       setOpen(false);
       setChoice(null);
       onLowered(choice);

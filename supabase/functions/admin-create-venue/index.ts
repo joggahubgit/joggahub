@@ -9,7 +9,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, json } from '../_shared/checkout.ts';
 
-const SPORTS = ['futevolei', 'society', 'futsal', 'football'];
+const SPORTS = ['futevolei', 'beach_tennis', 'society', 'futsal', 'football'];
 
 function tempPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';

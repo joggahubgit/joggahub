@@ -14,6 +14,7 @@ import {
   CAPTURE_CUTOFF_HOURS, METADATA_VERSION, SPORT_LABELS, UserError, assertReturnUrl, checkoutExpiresAt,
   corsHeaders, durationOrNull, json, playerRule, round2, serviceFeeFor, wallLabel, wallMs, wallNowMs, withSessionId,
 } from '../_shared/checkout.ts';
+import { hasTeams } from '../_shared/setRules.ts';
 import { customerFor, scheduledCheckoutParams, shouldSchedule } from '../_shared/scheduled.ts';
 
 serve(async (req) => {
@@ -116,7 +117,7 @@ serve(async (req) => {
         if ((roster?.length ?? 0) >= game.max_players) throw new UserError('A partida já está completa.');
 
         let team = '';
-        if (game.sport_type === 'futevolei') {
+        if (hasTeams(game.sport_type)) {
           team = body.team === 'b' ? 'b' : 'a';
           const perTeam = Math.floor(game.max_players / 2);
           const inTeam = (roster ?? []).filter((p: { team: string | null }) => (p.team ?? 'a') === team).length;

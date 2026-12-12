@@ -1,7 +1,7 @@
 /** Read-only court/venue queries, ported from FindCourts, Home and CourtDetails (web). */
 import { supabase } from '@/lib/supabase';
 import { buildSlotGrid, type RawSlot, type SlotItem } from './schedule';
-import { wallNowIso, wallNowMs } from '@/lib/shared';
+import { ACTIVE_SPORTS, wallNowIso, wallNowMs } from '@/lib/shared';
 
 export interface CourtListItem {
   id: string;
@@ -26,6 +26,7 @@ export async function fetchCourts(): Promise<CourtListItem[]> {
     .from('courts')
     .select('id, name, venue_id, images, price_per_hour, sport_type, surface, rating, review_count, is_active, venues!inner(is_public)')
     .neq('is_active', false)
+    .in('sport_type', ACTIVE_SPORTS)
     .eq('venues.is_public', true); // arena escondida (ex.: demonstração) fica de fora
   if (error) throw error;
   if (!courts?.length) return [];
@@ -111,7 +112,7 @@ export async function fetchCourtPage(courtId: string): Promise<CourtPage | null>
   if (court.venue_id) {
     const [{ data: v }, { data: siblings }] = await Promise.all([
       supabase.from('venues').select('id, name, address, city, phone, email, description, opening_hours').eq('id', court.venue_id).maybeSingle(),
-      supabase.from('courts').select('id, name, sport_type, price_per_hour').eq('venue_id', court.venue_id).neq('is_active', false).order('name'),
+      supabase.from('courts').select('id, name, sport_type, price_per_hour').eq('venue_id', court.venue_id).neq('is_active', false).in('sport_type', ACTIVE_SPORTS).order('name'),
     ]);
     if (v) {
       venue = {

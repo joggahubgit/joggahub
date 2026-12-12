@@ -2,6 +2,7 @@
 // dados, dados bancários (PIX) e regra de repasse, quadras ativas/inativas.
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, ChevronDown, ChevronUp, Loader2, Plus, Trash2, X, Copy, CheckCircle } from 'lucide-react';
+import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { brl } from './shared';
 
@@ -14,8 +15,10 @@ interface Venue {
   month_club_paid: number; month_items: number;
 }
 
-const SPORTS: [string, string][] = [['futevolei', 'Futevôlei'], ['society', 'Society'], ['futsal', 'Futsal']];
-const sportLabel = (s: string) => SPORTS.find(x => x[0] === s)?.[1] ?? s;
+const SPORT_LABELS: Record<string, string> = { futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis', society: 'Society', futsal: 'Futsal', football: 'Society' };
+const sportLabel = (s: string) => SPORT_LABELS[s] ?? s;
+// Só os esportes ativos no app; Society e Futsal ficam escondidos (ACTIVE_SPORTS)
+const SPORTS: [string, string][] = ACTIVE_SPORTS.map(s => [s, sportLabel(s)]);
 const input = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900/20';
 const label = 'block text-xs font-semibold text-gray-500 mb-1';
 

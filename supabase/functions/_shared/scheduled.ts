@@ -242,7 +242,7 @@ export async function cancelTarget(stripe: Stripe, db: Db, sp: ScheduledPayment)
   // Recontagem (como em leave-game): partida aberta abaixo do mínimo volta a aceitar jogadores
   const { count } = await db.from('game_players').select('id', { count: 'exact', head: true }).eq('game_id', g.id);
   const total = count ?? 0;
-  const min = ({ football: 10, society: 10, futsal: 10, futevolei: 4 } as Record<string, number>)[g.sport_type ?? ''] ?? 4;
+  const min = ({ football: 10, society: 10, futsal: 10, futevolei: 4, beach_tennis: 4 } as Record<string, number>)[g.sport_type ?? ''] ?? 4;
   await db.from('games').update({
     current_players: total,
     ...(g.is_open && g.status === 'confirmed_booking' && total < min ? { status: 'scheduled' } : {}),

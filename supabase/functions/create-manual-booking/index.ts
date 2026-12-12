@@ -16,7 +16,7 @@ const corsHeaders = {
 
 // Mirrors SPORT_PLAYER_RULES in src/app/lib/gameConfig.ts — keep both in sync.
 const SPORT_MAX_PLAYERS: Record<string, number> = {
-  football: 18, society: 18, futsal: 18, futevolei: 4,
+  football: 18, society: 18, futsal: 18, futevolei: 4, beach_tennis: 4,
 };
 function maxPlayersForSport(sport: string | null | undefined): number {
   return SPORT_MAX_PLAYERS[sport ?? ''] ?? 8;

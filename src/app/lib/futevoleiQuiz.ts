@@ -1,5 +1,6 @@
 /**
- * 5-question quiz that sets a player's starting futevôlei level (onboarding
+ * 5-question quiz that sets a player's starting level in futevôlei or beach
+ * tennis (onboarding
  * and Profile, before any rating exists). Modelled on Playtomic's padel level
  * table, on the same 0.5–7.0 scale as player_ratings.
  *
@@ -67,6 +68,41 @@ export const FUTEVOLEI_QUIZ: QuizQuestion[] = [
     ],
   },
 ];
+
+/** Same structure and points as FUTEVOLEI_QUIZ (quizRating works for both). */
+export const BEACH_TENNIS_QUIZ: QuizQuestion[] = [
+  {
+    key: 'tempo',
+    title: 'Há quanto tempo você joga beach tennis?',
+    options: ['Nunca joguei', 'Menos de 6 meses', 'De 6 meses a 2 anos', 'De 2 a 5 anos', 'Mais de 5 anos'],
+  },
+  FUTEVOLEI_QUIZ[1],
+  {
+    key: 'dominio',
+    title: 'Quando a bola vem do outro lado, você…',
+    options: [
+      'Ainda tenho dificuldade de devolver',
+      'Devolvo bolas lentas, mas erro bastante',
+      'Mantenho a bola em jogo na maioria das vezes',
+      'Devolvo bolas rápidas e escolho onde colocar',
+      'Defendo até smashes fortes, com precisão',
+    ],
+  },
+  {
+    key: 'ataque',
+    title: 'Como é o seu ataque?',
+    options: [
+      'Só passo a bola para o outro lado',
+      'Ataco na rede, mas sem direção',
+      'Faço voleio ou smash com alguma direção',
+      'Vario smash, gancho e curtinha, e procuro o ponto fraco',
+      'Smash, gancho e saque fortes e decisivos',
+    ],
+  },
+  FUTEVOLEI_QUIZ[4],
+];
+
+export const quizFor = (sport: string) => (sport === 'beach_tennis' ? BEACH_TENNIS_QUIZ : FUTEVOLEI_QUIZ);
 
 export const QUIZ_MAX_SELF_RATING = 5.5;
 

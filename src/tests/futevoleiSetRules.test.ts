@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isValidSetScore, setTarget, deriveOutcome } from '../app/lib/futevoleiSetRules';
+import { readFileSync } from 'node:fs';
+import { isValidSet, isValidSetScore, setTarget, deriveOutcome } from '../app/lib/futevoleiSetRules';
 
 describe('setTarget', () => {
   it('sets 1 and 2 go to 18', () => {
@@ -84,5 +85,32 @@ describe('deriveOutcome', () => {
     expect(deriveOutcome([
       { a: 18, b: 10 }, { a: 10, b: 18 }, { a: 15, b: 9 }, { a: 18, b: 10 },
     ])).toEqual({ status: 'invalid' });
+  });
+});
+
+describe('beach tennis', () => {
+  const bt = 'beach_tennis';
+  it('accepts real set scores and rejects impossible ones', () => {
+    for (const [a, b] of [[6, 0], [6, 4], [7, 5], [7, 6], [4, 6]]) expect(isValidSet(bt, a, b, 0)).toBe(true);
+    for (const [a, b] of [[6, 5], [5, 3], [7, 4], [8, 6], [10, 8], [18, 10], [6, 6]]) expect(isValidSet(bt, a, b, 0)).toBe(false);
+  });
+  it('third set can be a normal set or a super tie-break to 10', () => {
+    for (const [a, b] of [[6, 3], [10, 8], [10, 2], [12, 10]]) expect(isValidSet(bt, a, b, 2)).toBe(true);
+    for (const [a, b] of [[10, 9], [12, 9], [9, 7]]) expect(isValidSet(bt, a, b, 2)).toBe(false);
+  });
+  it('derives the winner with its own rules', () => {
+    const sets = [{ a: 6, b: 4 }, { a: 3, b: 6 }, { a: 10, b: 7 }];
+    expect(deriveOutcome(sets, bt)).toEqual({ status: 'confirmed', winningTeam: 'a' });
+    expect(deriveOutcome(sets)).toEqual({ status: 'invalid' }); // futevôlei rules stay the default
+  });
+});
+
+describe('server copy', () => {
+  it('matches this file', () => {
+    const body = (p: string) => {
+      const s = readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+      return s.slice(s.indexOf('export interface SetScore'));
+    };
+    expect(body('supabase/functions/_shared/setRules.ts')).toBe(body('src/app/lib/futevoleiSetRules.ts'));
   });
 });

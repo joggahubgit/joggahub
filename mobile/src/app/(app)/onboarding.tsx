@@ -8,10 +8,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Camera, Check, ChevronRight, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { declareInitialRating, fetchFutevoleiRating, pickAvatar, updateProfile, uploadAvatar, type PickedImage } from '@/features/profile/api';
+import { declareInitialRating, fetchRatings, pickAvatar, updateProfile, uploadAvatar, type PickedImage } from '@/features/profile/api';
 import { CityInput } from '@/features/profile/CityInput';
 import { supabase } from '@/lib/supabase';
-import { DAY_OPTIONS as DAYS, FOOT_OPTIONS, PERIOD_OPTIONS as PERIODS, POSITION_OPTIONS as POSITIONS, quizRating } from '@/lib/shared';
+import { DAY_OPTIONS as DAYS, FOOT_OPTIONS, PERIOD_OPTIONS as PERIODS, POSITION_OPTIONS as POSITIONS, quizRating, teamSportName } from '@/lib/shared';
+import { SportTabs } from '@/components/SportTabs';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from '@/features/profile/LevelQuiz';
 import palette from '../../../tailwind.palette';
 
@@ -28,11 +29,12 @@ function CheckDot({ size = 20 }: { size?: number }) {
 export default function Onboarding() {
   const { session, profile, refreshProfile } = useAuth();
   const userId = session!.user.id;
-  // The futevôlei level step only exists for players without a rating yet.
-  const ratingQ = useQuery({ queryKey: ['futevoleiRating', userId], queryFn: () => fetchFutevoleiRating(userId) });
-  const hasRating = !!ratingQ.data;
+  // The level step only exists for players without a rating yet.
+  const ratingQ = useQuery({ queryKey: ['ratings', userId], queryFn: () => fetchRatings(userId) });
+  const hasRating = !!ratingQ.data?.length;
   const TOTAL = hasRating ? 3 : 4;
 
+  const [quizSport, setQuizSport] = useState('futevolei');
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
   const [cityValid, setCityValid] = useState(false);
@@ -77,7 +79,7 @@ export default function Onboarding() {
       // Skipped or unfinished quiz → nothing declared (first match starts at 1.5).
       const quiz = quizRating(quizAnswers);
       // Profile is already saved — a failed level isn't worth blocking on.
-      if (quiz && !hasRating) await declareInitialRating(quiz.rating).catch(() => {});
+      if (quiz && !hasRating) await declareInitialRating(quizSport, quiz.rating).catch(() => {});
       await refreshProfile();
       router.replace({ pathname: '/', params: isFirstTime ? { firstLogin: '1' } : {} });
     } catch {
@@ -241,12 +243,19 @@ export default function Onboarding() {
           {step === 4 && (
             <View className="gap-6 flex-1">
               <View>
-                <Text className="text-2xl font-bold text-gray-900">Qual seu nível no futevôlei?</Text>
+                <Text className="text-2xl font-bold text-gray-900">Qual seu nível no {teamSportName(quizSport)}?</Text>
                 <Text className="text-base text-gray-500 mt-1">
-                  5 perguntas rápidas pra começar sua pontuação num lugar justo — ela se ajusta sozinha conforme você joga. Pode pular se não joga futevôlei.
+                  5 perguntas rápidas pra começar sua pontuação num lugar justo — ela se ajusta sozinha conforme você joga. Pode pular se não joga.
                 </Text>
               </View>
-              <LevelQuiz answers={quizAnswers} onChange={setQuizAnswers} />
+              <SportTabs
+                value={quizSport}
+                onChange={s => {
+                  setQuizSport(s);
+                  setQuizAnswers(emptyQuizAnswers());
+                }}
+              />
+              <LevelQuiz key={quizSport} sport={quizSport} answers={quizAnswers} onChange={setQuizAnswers} />
             </View>
           )}
 

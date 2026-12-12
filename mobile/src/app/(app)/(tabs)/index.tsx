@@ -29,7 +29,7 @@ import { UpcomingClassCard } from '@/features/classes/components';
 import { CLASSES_ENABLED } from '@/lib/features';
 import palette from '../../../../tailwind.palette';
 
-const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei' };
+const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis' };
 
 function BookingCard({ b }: { b: UpcomingBooking }) {
   const isPaid = b.paymentStatus === 'paid';

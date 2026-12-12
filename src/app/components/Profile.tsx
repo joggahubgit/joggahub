@@ -9,6 +9,8 @@ import { useAuth } from '@/app/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from './LevelQuiz';
 import PlayerStatsSection from './PlayerStatsSection';
+import { SportTabs } from './SportTabs';
+import { mainTeamSport, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { AdjustLevelCard } from './AdjustLevelCard';
 import BottomNav from './BottomNav';
 import { ProfileCompletenessCard } from './ProfileCompletenessCard';
@@ -25,7 +27,10 @@ export default function Profile() {
   const [gamesAsPlayer, setGamesAsPlayer] = useState(0);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState('');
-  const [futevoleiRating, setFutevoleiRating] = useState<{ rating: number; matches_played: number } | null | undefined>(undefined);
+  // One rating per sport (futevôlei / beach tennis); undefined = loading
+  const [ratings, setRatings] = useState<Record<string, { rating: number; matches_played: number }> | undefined>(undefined);
+  const [ratingSport, setRatingSport] = useState('futevolei');
+  const sportRating = ratings && (ratings[ratingSport] ?? null);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [savingLevel, setSavingLevel] = useState(false);
   const [levelError, setLevelError] = useState('');
@@ -47,9 +52,11 @@ export default function Profile() {
       setGamesAsOrganizer(org.count ?? 0);
       setGamesAsPlayer(player.count ?? 0);
     });
-    supabase.from('player_ratings').select('rating, matches_played')
-      .eq('player_id', user.id).eq('sport_type', 'futevolei').maybeSingle()
-      .then(({ data }) => setFutevoleiRating(data));
+    supabase.from('player_ratings').select('sport_type, rating, matches_played').eq('player_id', user.id)
+      .then(({ data }) => {
+        setRatings(Object.fromEntries((data ?? []).map(r => [r.sport_type, { rating: r.rating, matches_played: r.matches_played }])));
+        setRatingSport(mainTeamSport(data ?? []));
+      });
     supabase.from('follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', user.id)
       .then(({ count }) => setFollowerCount(count ?? 0));
     supabase.from('follows').select('following_id', { count: 'exact', head: true }).eq('follower_id', user.id)
@@ -62,11 +69,11 @@ export default function Profile() {
     setLevelError('');
     // One-time self-declared level (from the quiz); the function also writes the
     // baseline history point and enforces the rules server-side
-    const { error } = await supabase.rpc('declare_initial_rating', { p_sport: 'futevolei', p_rating: rating });
+    const { error } = await supabase.rpc('declare_initial_rating', { p_sport: ratingSport, p_rating: rating });
     if (error) {
       setLevelError(error.message || 'Não foi possível definir seu nível.');
     } else {
-      setFutevoleiRating({ rating, matches_played: 0 });
+      setRatings(r => ({ ...r, [ratingSport]: { rating, matches_played: 0 } }));
       setShowLevelPicker(false);
     }
     setSavingLevel(false);
@@ -201,25 +208,28 @@ export default function Profile() {
         </div>
       )}
 
-      {/* Pontuação — rating de futevôlei */}
-      {futevoleiRating === undefined ? (
+      {/* Pontuação — uma por esporte */}
+      <div className="mx-5 mb-3">
+        <SportTabs value={ratingSport} onChange={s => { setRatingSport(s); setShowLevelPicker(false); setLevelError(''); setQuizAnswers(emptyQuizAnswers()); }} />
+      </div>
+      {sportRating === undefined ? (
         <div className="mx-5 mb-3 bg-white rounded-2xl border border-gray-200 p-5">
-          <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · Futevôlei</p>
+          <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(ratingSport)}</p>
           <div className="flex items-center gap-1 text-sm text-gray-400">
             <Loader2 className="w-4 h-4 animate-spin" /> Carregando...
           </div>
         </div>
-      ) : futevoleiRating === null ? (
+      ) : sportRating === null ? (
         <div className="mx-5 mb-3 bg-white rounded-2xl border border-gray-200 p-5">
-          <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · Futevôlei</p>
+          <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(ratingSport)}</p>
           {showLevelPicker ? (
             <div className="flex flex-col gap-2">
-              <LevelQuiz answers={quizAnswers} onChange={setQuizAnswers} onConfirm={handleSetLevel} confirming={savingLevel} />
+              <LevelQuiz sport={ratingSport} answers={quizAnswers} onChange={setQuizAnswers} onConfirm={handleSetLevel} confirming={savingLevel} />
               {levelError && <p className="text-sm text-red-600">{levelError}</p>}
             </div>
           ) : (
             <div className="flex items-center justify-between">
-              <p className="text-sm text-gray-500">Ainda sem partidas de futevôlei registradas.</p>
+              <p className="text-sm text-gray-500">Ainda sem partidas de {teamSportName(ratingSport)} registradas.</p>
               <button onClick={() => setShowLevelPicker(true)} className="text-sm font-semibold text-violet-600 flex-shrink-0 ml-2">
                 Definir nível
               </button>
@@ -228,11 +238,13 @@ export default function Profile() {
         </div>
       ) : user && (
         <>
-          <PlayerStatsSection key={statsVersion} userId={user.id} />
+          <PlayerStatsSection key={`${ratingSport}-${statsVersion}`} userId={user.id} sport={ratingSport} />
           <AdjustLevelCard
-            currentRating={futevoleiRating.rating}
+            key={ratingSport}
+            sport={ratingSport}
+            currentRating={sportRating.rating}
             onLowered={rating => {
-              setFutevoleiRating(r => (r ? { ...r, rating } : r));
+              setRatings(r => ({ ...r, [ratingSport]: { ...sportRating, rating } }));
               setStatsVersion(v => v + 1);
             }}
           />

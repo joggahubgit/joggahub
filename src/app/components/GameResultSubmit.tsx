@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Trophy, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { isValidSetScore, setTarget, deriveOutcome, type SetScore } from '@/app/lib/futevoleiSetRules';
+import { isValidSet, setRuleMessage, matchRuleSummary, deriveOutcome, type SetScore } from '@/app/lib/futevoleiSetRules';
+import { teamSportName } from '@/app/lib/gameConfig';
 
 interface RosterPerson {
   id: string;
@@ -11,6 +12,8 @@ interface RosterPerson {
 
 interface Props {
   gameId: string;
+  /** 'futevolei' or 'beach_tennis' — each has its own set rules and rating */
+  sport: string;
   players: RosterPerson[];
   currentUserId: string | null;
 }
@@ -46,13 +49,14 @@ interface GameResultRow {
  * Scoreboard for a registered result: the two teams side by side, each set's
  * points under its team (set winner highlighted), total sets at the bottom.
  */
-function ScoreBoard({ sets, teamIds, personFor, myId }: {
+function ScoreBoard({ sport, sets, teamIds, personFor, myId }: {
+  sport: string;
   sets: SetScore[];
   teamIds: { a: string[]; b: string[] };
   personFor: (id: string) => RosterPerson;
   myId: string | null;
 }) {
-  const outcome = deriveOutcome(sets);
+  const outcome = deriveOutcome(sets, sport);
   const winner = outcome.status === 'confirmed' ? outcome.winningTeam : null;
   const setsA = sets.filter(s => s.a > s.b).length;
   const setsB = sets.filter(s => s.b > s.a).length;
@@ -120,7 +124,7 @@ function isEmptySet(s: SetScore) {
  * stay empty and aren't submitted. Filled sets must be contiguous from Set 1
  * (no skipping a set in the middle).
  */
-function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetScore[]) => void; submitting: boolean; error: string }) {
+function SetScoreForm({ sport, onSubmit, submitting, error }: { sport: string; onSubmit: (sets: SetScore[]) => void; submitting: boolean; error: string }) {
   const [sets, setSets] = useState<SetScore[]>([emptySet(), emptySet(), emptySet()]);
 
   function updateSet(i: number, field: 'a' | 'b', value: string) {
@@ -131,7 +135,7 @@ function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetSco
   const setErrors = sets.map((s, i) => {
     if (isEmptySet(s)) return null;
     if (Number.isNaN(s.a) || Number.isNaN(s.b)) return 'Preencha os dois placares do set';
-    return isValidSetScore(s.a, s.b, setTarget(i)) ? null : `Placar impossível — set vai até ${setTarget(i)}, com vantagem mínima de 2`;
+    return isValidSet(sport, s.a, s.b, i) ? null : setRuleMessage(sport, i);
   });
   const hasSetError = setErrors.some(Boolean);
 
@@ -141,7 +145,7 @@ function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetSco
   const hasGap = sets.slice(filledCount).some(s => !isEmptySet(s));
   const setsToSubmit = sets.slice(0, filledCount);
   const canSubmit = filledCount > 0 && !hasGap && !hasSetError;
-  const outcome = canSubmit ? deriveOutcome(setsToSubmit) : null;
+  const outcome = canSubmit ? deriveOutcome(setsToSubmit, sport) : null;
 
   return (
     <div className="space-y-3">
@@ -190,7 +194,7 @@ function SetScoreForm({ onSubmit, submitting, error }: { onSubmit: (sets: SetSco
   );
 }
 
-export default function GameResultSubmit({ gameId, players, currentUserId }: Props) {
+export default function GameResultSubmit({ gameId, sport, players, currentUserId }: Props) {
   const [result, setResult] = useState<GameResultRow | null | undefined>(undefined); // undefined = loading
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -219,7 +223,7 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
     supabase
       .from('player_rating_history')
       .select('player_id, rating, matches_played, game_id, created_at')
-      .eq('sport_type', 'futevolei')
+      .eq('sport_type', sport)
       .in('player_id', players.map(p => p.id))
       .order('created_at', { ascending: true })
       .then(({ data }) => {
@@ -239,7 +243,7 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
         if (deltas.length > 0) setRatingDeltas(deltas);
       });
     return () => { cancelled = true; };
-  }, [result?.status, gameId, players]);
+  }, [result?.status, gameId, players, sport]);
 
   function personFor(id: string): RosterPerson {
     return players.find(p => p.id === id) ?? { id, name: 'Jogador', avatarUrl: null };
@@ -367,7 +371,7 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
     return (
       <div className="mx-5 mt-4 bg-gray-100 border border-gray-300 rounded-2xl px-4 py-3">
         <p className="text-sm font-bold text-gray-800">Resultado inválido</p>
-        <p className="text-xs text-gray-500 mt-0.5">O placar registrado ({setsLabel(result.sets)}) não é possível numa partida de futevôlei. Rating não foi alterado.</p>
+        <p className="text-xs text-gray-500 mt-0.5">O placar registrado ({setsLabel(result.sets)}) não é possível numa partida de {teamSportName(sport)}. Rating não foi alterado.</p>
       </div>
     );
   }
@@ -399,7 +403,7 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
             <p className="text-xs text-blue-600 mt-0.5">Aguardando confirmação do time adversário.</p>
           </div>
           {teamIds
-            ? <ScoreBoard sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} />
+            ? <ScoreBoard sport={sport} sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} />
             : <p className="text-sm font-semibold text-blue-800">{setsLabel(result.sets)}</p>}
         </div>
       );
@@ -410,7 +414,7 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
       return (
         <div className="mx-5 mt-4 bg-blue-50 border border-blue-200 rounded-2xl px-4 py-4 space-y-3">
           <p className="text-sm font-bold text-blue-800">Qual foi o placar de verdade?</p>
-          <SetScoreForm onSubmit={submit} submitting={submitting} error={error} />
+          <SetScoreForm sport={sport} onSubmit={submit} submitting={submitting} error={error} />
           <button onClick={() => setCorrecting(false)} className="w-full text-xs text-gray-500 font-semibold">Cancelar</button>
         </div>
       );
@@ -426,7 +430,7 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
               : <>{nameFor(result.submitted_by)} registrou o placar <strong>{setsLabel(result.sets)}</strong>. Está certo?</>}
           </p>
         </div>
-        {teamIds && <ScoreBoard sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} />}
+        {teamIds && <ScoreBoard sport={sport} sets={result.sets} teamIds={teamIds} personFor={personFor} myId={currentUserId} />}
         {error && <p className="text-xs text-red-600">{error}</p>}
         <div className="flex gap-2">
           <button
@@ -462,9 +466,9 @@ export default function GameResultSubmit({ gameId, players, currentUserId }: Pro
           Time A ({teamLabel(teamIds.a)}) × Time B ({teamLabel(teamIds.b)})
         </p>
       ) : (
-        <p className="text-xs text-gray-500">Melhor de 3 sets — 18 pontos (15 no 3º), vantagem mínima de 2.</p>
+        <p className="text-xs text-gray-500">{matchRuleSummary(sport)}</p>
       )}
-      <SetScoreForm onSubmit={submit} submitting={submitting} error={error} />
+      <SetScoreForm sport={sport} onSubmit={submit} submitting={submitting} error={error} />
     </div>
   );
 }

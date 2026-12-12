@@ -8,11 +8,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, BadgeCheck, MapPin, Target, UserCheck, UserPlus } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { fetchProfileCounts } from '@/features/profile/api';
+import { fetchProfileCounts, fetchRatings } from '@/features/profile/api';
 import { fetchIsFollowing, fetchPublicProfile, setFollowing } from '@/features/profile/publicApi';
+import { SportTabs } from '@/components/SportTabs';
 import { PlayerStatsSection } from '@/features/profile/PlayerStatsSection';
 import { GameCountsGrid, GameInfoRows } from '@/features/profile/GameInfoRows';
-import { FOOT_LABELS, POSITION_LABELS, profileCompleteness } from '@/lib/shared';
+import { FOOT_LABELS, mainTeamSport, POSITION_LABELS, profileCompleteness } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
 export default function PublicProfile() {
@@ -24,6 +25,9 @@ export default function PublicProfile() {
   const profileQ = useQuery({ queryKey: ['publicProfile', id], queryFn: () => fetchPublicProfile(id), enabled: !!id && id !== viewerId });
   const counts = useQuery({ queryKey: ['profileCounts', id], queryFn: () => fetchProfileCounts(id), enabled: !!id && id !== viewerId });
   const followQ = useQuery({ queryKey: ['isFollowing', viewerId, id], queryFn: () => fetchIsFollowing(viewerId, id), enabled: !!id && id !== viewerId });
+  const ratingsQ = useQuery({ queryKey: ['ratings', id], queryFn: () => fetchRatings(id), enabled: !!id && id !== viewerId });
+  const [sportPick, setSportPick] = useState<string | null>(null);
+  const ratingSport = sportPick ?? mainTeamSport(ratingsQ.data ?? []);
   const [busy, setBusy] = useState(false);
   const [followOverride, setIsFollowing] = useState<boolean | null>(null);
   const isFollowing = followOverride ?? followQ.data ?? false;
@@ -158,7 +162,10 @@ export default function PublicProfile() {
           </View>
         </View>
 
-        <PlayerStatsSection userId={id} />
+        <View className="mx-5 mb-3">
+          <SportTabs value={ratingSport} onChange={setSportPick} />
+        </View>
+        <PlayerStatsSection userId={id} sport={ratingSport} />
         <GameCountsGrid asOrganizer={c?.asOrganizer ?? 0} asPlayer={c?.asPlayer ?? 0} />
 
         {showGame && (

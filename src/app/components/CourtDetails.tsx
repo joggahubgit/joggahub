@@ -3,7 +3,7 @@ import { wallMs, wallNowMs } from '@/app/lib/wallClock';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Star, Clock, Users, Share2, Heart, Phone, Mail, ChevronLeft, ChevronRight, GraduationCap, Loader2, Plus, Minus, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
 import { CLASSES_ENABLED } from '@/app/lib/features';
 import CourtClassesTab from './classes/CourtClassesTab';
 import { CourtDayUses } from './dayuse/dayUse';
@@ -176,6 +176,7 @@ const CourtDetails: React.FC = () => {
           .select('id, name, sport_type, price_per_hour')
           .eq('venue_id', courtData.venue_id)
           .neq('is_active', false)
+          .in('sport_type', ACTIVE_SPORTS)
           .order('name');
         setVenueCourts(allCourts ?? []);
       }

@@ -1,13 +1,15 @@
-// The 5-question futevôlei level quiz (lib/futevoleiQuiz.ts): one question at a
+// The 5-question level quiz (lib/futevoleiQuiz.ts): one question at a
 // time, then the resulting starting level. Used in onboarding and Profile.
 import { useState } from 'react';
 import { Check, ChevronLeft, RotateCcw } from 'lucide-react';
-import { FUTEVOLEI_QUIZ, formatLevel, levelCategory, quizRating } from '@/app/lib/futevoleiQuiz';
+import { FUTEVOLEI_QUIZ, formatLevel, levelCategory, quizFor, quizRating } from '@/app/lib/futevoleiQuiz';
 
 export type QuizAnswers = (number | null)[];
 export const emptyQuizAnswers = (): QuizAnswers => FUTEVOLEI_QUIZ.map(() => null);
 
 interface Props {
+  /** 'futevolei' (default) or 'beach_tennis' */
+  sport?: string;
   answers: QuizAnswers;
   onChange: (answers: QuizAnswers) => void;
   /** Profile only: confirm button under the result */
@@ -15,7 +17,8 @@ interface Props {
   confirming?: boolean;
 }
 
-export function LevelQuiz({ answers, onChange, onConfirm, confirming }: Props) {
+export function LevelQuiz({ sport = 'futevolei', answers, onChange, onConfirm, confirming }: Props) {
+  const quiz = quizFor(sport);
   const firstOpen = answers.findIndex(a => a === null);
   const [current, setCurrent] = useState(firstOpen === -1 ? 0 : firstOpen);
   const result = quizRating(answers);
@@ -57,13 +60,13 @@ export function LevelQuiz({ answers, onChange, onConfirm, confirming }: Props) {
     );
   }
 
-  const q = FUTEVOLEI_QUIZ[current];
+  const q = quiz[current];
   return (
     <div className="flex flex-col gap-4">
       <div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold text-violet-600 uppercase tracking-wide">
-            Pergunta {current + 1} de {FUTEVOLEI_QUIZ.length}
+            Pergunta {current + 1} de {quiz.length}
           </span>
           {current > 0 && (
             <button onClick={() => setCurrent(c => c - 1)} className="flex items-center gap-0.5 text-xs font-semibold text-gray-500">
@@ -72,7 +75,7 @@ export function LevelQuiz({ answers, onChange, onConfirm, confirming }: Props) {
           )}
         </div>
         <div className="flex gap-1">
-          {FUTEVOLEI_QUIZ.map((_, i) => (
+          {quiz.map((_, i) => (
             <div key={i} className={`h-1 flex-1 rounded-full ${answers[i] !== null || i === current ? 'bg-violet-600' : 'bg-gray-200'}`} />
           ))}
         </div>

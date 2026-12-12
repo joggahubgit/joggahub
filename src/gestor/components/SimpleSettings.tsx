@@ -20,7 +20,7 @@ interface Props {
   onVenueCreated: (venue: any) => void;
 }
 
-const SURFACES = ['Grama sintética', 'Grama natural', 'Piso emborrachado', 'Cimento', 'Salão', 'Saibro', 'Asfalto'];
+const SURFACES = ['Grama sintética', 'Grama natural', 'Piso emborrachado', 'Cimento', 'Salão', 'Saibro', 'Asfalto', 'Areia'];
 
 export function SimpleSettings({ venueId, onVenueCreated }: Props) {
   // Venue form
@@ -45,14 +45,14 @@ export function SimpleSettings({ venueId, onVenueCreated }: Props) {
   const [savingCourt, setSavingCourt] = useState(false);
   const [showAddCourt, setShowAddCourt] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newSurface, setNewSurface] = useState('Grama sintética');
+  const [newSurface, setNewSurface] = useState('Areia');
   const [newPrice, setNewPrice] = useState('120');
   const [addingCourt, setAddingCourt] = useState(false);
   const [scheduleCourtId, setScheduleCourtId] = useState<string | null>(null);
 
   // First-venue court fields
   const [courtName, setCourtName] = useState('Quadra 1');
-  const [surface, setSurface] = useState('Grama sintética');
+  const [surface, setSurface] = useState('Areia');
   const [pricePerHour, setPricePerHour] = useState('120');
 
   useEffect(() => {
@@ -100,7 +100,7 @@ export function SimpleSettings({ venueId, onVenueCreated }: Props) {
       if (venue) {
         await supabase.from('courts').insert({
           venue_id: venue.id, name: courtName, surface,
-          price_per_hour: Number(pricePerHour), sport_type: 'football', is_active: true,
+          price_per_hour: Number(pricePerHour), sport_type: 'futevolei', is_active: true,
         });
         onVenueCreated(venue);
       }
@@ -141,7 +141,7 @@ export function SimpleSettings({ venueId, onVenueCreated }: Props) {
     setAddingCourt(true);
     await supabase.from('courts').insert({
       venue_id: venueId, name: newName.trim(), surface: newSurface,
-      price_per_hour: Number(newPrice) || 0, sport_type: 'football', is_active: true,
+      price_per_hour: Number(newPrice) || 0, sport_type: 'futevolei', is_active: true,
     });
     setAddingCourt(false);
     setShowAddCourt(false);

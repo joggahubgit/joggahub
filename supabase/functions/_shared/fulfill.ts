@@ -16,6 +16,7 @@ import {
   METADATA_VERSION, UserError, playerRule, wallAddMinutes, wallStart,
 } from './checkout.ts';
 import { attachHold, targetAlive } from './scheduled.ts';
+import { hasTeams } from './setRules.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -241,7 +242,7 @@ async function fulfillPrivateGame(db: Db, session: Stripe.Checkout.Session, md: 
   if (existingGame) {
     await ensurePlayer(db, {
       game_id: existingGame.id, player_id: userId, player_name: await playerName(db, userId), paid: true,
-      ...(sport === 'futevolei' ? { team: 'a' } : {}),
+      ...(hasTeams(sport) ? { team: 'a' } : {}),
     });
     return { gameId: existingGame.id, bookingId: existingGame.booking_id, slotId: existingGame.slot_id };
   }
@@ -333,7 +334,7 @@ async function fulfillPrivateGame(db: Db, session: Stripe.Checkout.Session, md: 
 
   await ensurePlayer(db, {
     game_id: game.id, player_id: userId, player_name: await playerName(db, userId), paid: true,
-    ...(sport === 'futevolei' ? { team: 'a' } : {}),
+    ...(hasTeams(sport) ? { team: 'a' } : {}),
   });
 
   return { gameId: game.id, bookingId, slotId };
@@ -349,7 +350,7 @@ async function fulfillOrganizer(db: Db, session: Stripe.Checkout.Session, md: Md
   if (existing) {
     await ensurePlayer(db, {
       game_id: existing.id, player_id: userId, player_name: await playerName(db, userId), paid: true,
-      ...(sport === 'futevolei' ? { team: 'a' } : {}),
+      ...(hasTeams(sport) ? { team: 'a' } : {}),
     });
     return { gameId: existing.id, bookingId: null, slotId: existing.slot_id };
   }
@@ -386,7 +387,7 @@ async function fulfillOrganizer(db: Db, session: Stripe.Checkout.Session, md: Md
 
   await ensurePlayer(db, {
     game_id: game.id, player_id: userId, player_name: await playerName(db, userId), paid: true,
-    ...(sport === 'futevolei' ? { team: 'a' } : {}),
+    ...(hasTeams(sport) ? { team: 'a' } : {}),
   });
 
   return { gameId: game.id, bookingId: null, slotId: slot.id };
@@ -420,7 +421,7 @@ async function fulfillJoin(db: Db, holdId: string | null, md: Md): Promise<Done>
     }
     const { data: roster } = await db.from('game_players').select('team').eq('game_id', gameId);
     if ((roster?.length ?? 0) >= game.max_players) throw new UserError('A partida já está completa.');
-    if (game.sport_type === 'futevolei' && team) {
+    if (hasTeams(game.sport_type) && team) {
       const perTeam = Math.floor(game.max_players / 2);
       const inTeam = (roster ?? []).filter((p: { team: string | null }) => (p.team ?? 'a') === team).length;
       if (inTeam >= perTeam) throw new UserError(`O time ${team.toUpperCase()} já está completo.`);

@@ -36,6 +36,7 @@ export interface MyEnrollment { id: string; status: string; refunded: boolean; a
 const CARD_FIELDS =
   'id, title, coach_name, level, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues(name, city), courts(name)';
 
+import { ACTIVE_SPORTS } from '@/lib/shared';
 export { CLASS_LEAVE_HOURS as LEAVE_REFUND_HOURS } from '@/lib/shared';
 
 export function todayStr() {
@@ -60,6 +61,7 @@ export async function fetchOpenClasses(): Promise<ClassCard[]> {
   const { data, error } = await supabase.from('classes')
     .select(CARD_FIELDS.replace('venues(name, city)', 'venues!inner(name, city, is_public)'))
     .eq('venues.is_public', true)
+    .in('sport_type', ACTIVE_SPORTS)
     .eq('status', 'active').gte('end_date', todayStr()).order('start_date');
   if (error) throw error;
   return (data as unknown as ClassCard[]) ?? [];

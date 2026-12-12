@@ -1,6 +1,7 @@
 /** Profile/stats queries ported from Profile.tsx, PublicProfile.tsx and PlayerStatsSection.tsx (web). */
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
+import { hasTeams } from '@/lib/shared';
 
 export interface ProfileCounts {
   asOrganizer: number;
@@ -24,26 +25,24 @@ export interface RatingRow {
   matches_played: number;
 }
 
-export async function fetchFutevoleiRating(userId: string): Promise<RatingRow | null> {
-  const { data, error } = await supabase
-    .from('player_ratings')
-    .select('rating, matches_played')
-    .eq('player_id', userId)
-    .eq('sport_type', 'futevolei')
-    .maybeSingle();
+/** One rating per sport (futevôlei / beach tennis). */
+export async function fetchRatings(userId: string): Promise<SportRating[]> {
+  const { data, error } = await supabase.from('player_ratings').select('sport_type, rating, matches_played').eq('player_id', userId);
   if (error) throw error;
-  return data ?? null;
+  return (data ?? []).filter(r => hasTeams(r.sport_type)) as SportRating[];
 }
 
+export type SportRating = RatingRow & { sport_type: string };
+
 /** One-time self-declared level — the RPC writes the baseline history point and enforces the rules. */
-export async function declareInitialRating(rating: number) {
-  const { error } = await supabase.rpc('declare_initial_rating', { p_sport: 'futevolei', p_rating: rating });
+export async function declareInitialRating(sport: string, rating: number) {
+  const { error } = await supabase.rpc('declare_initial_rating', { p_sport: sport, p_rating: rating });
   if (error) throw error;
 }
 
 /** Lowering only; raising happens through matches (enforced by the DB function). */
-export async function lowerMyRating(rating: number) {
-  const { error } = await supabase.rpc('lower_my_rating', { p_sport: 'futevolei', p_rating: rating });
+export async function lowerMyRating(sport: string, rating: number) {
+  const { error } = await supabase.rpc('lower_my_rating', { p_sport: sport, p_rating: rating });
   if (error) throw error;
 }
 
@@ -114,10 +113,10 @@ export interface PlayerStats {
   matches: MatchSummary[];
 }
 
-export async function fetchPlayerStats(userId: string): Promise<PlayerStats> {
+export async function fetchPlayerStats(userId: string, sport: string): Promise<PlayerStats> {
   const [{ data: ratingRow }, { data: historyRows }, { data: myRows }] = await Promise.all([
-    supabase.from('player_ratings').select('rating, matches_played').eq('player_id', userId).eq('sport_type', 'futevolei').maybeSingle(),
-    supabase.from('player_rating_history').select('rating, created_at').eq('player_id', userId).eq('sport_type', 'futevolei').order('created_at', { ascending: true }),
+    supabase.from('player_ratings').select('rating, matches_played').eq('player_id', userId).eq('sport_type', sport).maybeSingle(),
+    supabase.from('player_rating_history').select('rating, created_at').eq('player_id', userId).eq('sport_type', sport).order('created_at', { ascending: true }),
     supabase.from('game_players').select('game_id, team').eq('player_id', userId),
   ]);
   const history = (historyRows ?? []).map(h => ({ rating: h.rating as number, createdAt: h.created_at as string }));
@@ -132,7 +131,7 @@ export async function fetchPlayerStats(userId: string): Promise<PlayerStats> {
   const resultGameIds = results.map(r => r.game_id);
 
   const [{ data: gamesRows }, { data: allPlayers }, { data: historyForGames }] = await Promise.all([
-    supabase.from('games').select('id, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
+    supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
     supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', resultGameIds),
     supabase.from('player_rating_history').select('game_id, rating').eq('player_id', userId).in('game_id', resultGameIds),
   ]);
@@ -140,7 +139,7 @@ export async function fetchPlayerStats(userId: string): Promise<PlayerStats> {
   const playerIds = [...new Set((allPlayers ?? []).map(p => p.player_id))];
   const [{ data: profiles }, { data: ratings }] = await Promise.all([
     supabase.from('profiles').select('id, avatar_url').in('id', playerIds),
-    supabase.from('player_ratings').select('player_id, rating').eq('sport_type', 'futevolei').in('player_id', playerIds),
+    supabase.from('player_ratings').select('player_id, rating').eq('sport_type', sport).in('player_id', playerIds),
   ]);
   const avatar = Object.fromEntries((profiles ?? []).map(p => [p.id, p.avatar_url ?? null]));
   const ratingOf = Object.fromEntries((ratings ?? []).map(r => [r.player_id, r.rating as number]));
@@ -158,6 +157,7 @@ export async function fetchPlayerStats(userId: string): Promise<PlayerStats> {
   });
 
   const matches: MatchSummary[] = results
+    .filter(r => gameById[r.game_id]?.sport_type === sport)
     .map(r => {
       const myTeam = myTeamByGame[r.game_id] ?? 'a';
       const roster = rosterByGame[r.game_id] ?? [];

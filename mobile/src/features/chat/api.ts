@@ -1,5 +1,6 @@
 /** Game chat, ported from GameChat.tsx (web). */
 import { supabase } from '@/lib/supabase';
+import { sportLabel } from '@/lib/format';
 import { wallDate, wallTime } from '@/lib/shared';
 
 export interface ChatMessage {
@@ -24,7 +25,7 @@ export async function fetchChat(gameId: string): Promise<ChatData> {
   const { data: game } = await supabase.from('games').select('sport_type, organizer_id, scheduled_at, courts(name)').eq('id', gameId).maybeSingle();
   let gameLabel = '';
   if (game) {
-    const sport = game.sport_type === 'futevolei' ? 'Futevôlei' : game.sport_type;
+    const sport = sportLabel(game.sport_type);
     const court = (game as any).courts?.name ? ` · ${(game as any).courts.name}` : '';
     // Wall-clock game time, formatted raw (not in the viewer's timezone).
     const when = game.scheduled_at ? ` · ${wallDate(game.scheduled_at, { day: '2-digit', month: 'short' })}, ${wallTime(game.scheduled_at)}` : '';

@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { Loader2, Coins } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PROVISIONAL_MATCHES_THRESHOLD } from '@/app/lib/futevoleiLevels';
+import { teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
 
 interface Props {
   userId: string;
+  sport: string;
 }
 
 interface PersonRef {
@@ -186,7 +188,7 @@ function EfficacyRing({ efficacy }: { efficacy: number }) {
   );
 }
 
-export default function PlayerStatsSection({ userId }: Props) {
+export default function PlayerStatsSection({ userId, sport }: Props) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState<{ rating: number; matches_played: number } | null>(null);
@@ -200,8 +202,8 @@ export default function PlayerStatsSection({ userId }: Props) {
       setLoading(true);
 
       const [{ data: ratingRow }, { data: historyRows }, { data: myRows }] = await Promise.all([
-        supabase.from('player_ratings').select('rating, matches_played').eq('player_id', userId).eq('sport_type', 'futevolei').maybeSingle(),
-        supabase.from('player_rating_history').select('rating, created_at').eq('player_id', userId).eq('sport_type', 'futevolei').order('created_at', { ascending: true }),
+        supabase.from('player_ratings').select('rating, matches_played').eq('player_id', userId).eq('sport_type', sport).maybeSingle(),
+        supabase.from('player_rating_history').select('rating, created_at').eq('player_id', userId).eq('sport_type', sport).order('created_at', { ascending: true }),
         supabase.from('game_players').select('game_id, team').eq('player_id', userId),
       ]);
 
@@ -224,7 +226,7 @@ export default function PlayerStatsSection({ userId }: Props) {
       const resultGameIds = resultsRows.map(r => r.game_id);
 
       const [{ data: gamesRows }, { data: allPlayers }, { data: historyForGames }] = await Promise.all([
-        supabase.from('games').select('id, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
+        supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
         supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', resultGameIds),
         supabase.from('player_rating_history').select('game_id, rating').eq('player_id', userId).in('game_id', resultGameIds),
       ]);
@@ -234,7 +236,7 @@ export default function PlayerStatsSection({ userId }: Props) {
       const allPlayerIds = [...new Set((allPlayers ?? []).map(p => p.player_id))];
       const [{ data: profilesRows }, { data: ratingsRows }] = await Promise.all([
         supabase.from('profiles').select('id, avatar_url').in('id', allPlayerIds),
-        supabase.from('player_ratings').select('player_id, rating').eq('sport_type', 'futevolei').in('player_id', allPlayerIds),
+        supabase.from('player_ratings').select('player_id, rating').eq('sport_type', sport).in('player_id', allPlayerIds),
       ]);
       const avatarMap: Record<string, string | null> = {};
       (profilesRows ?? []).forEach(p => { avatarMap[p.id] = p.avatar_url ?? null; });
@@ -253,7 +255,7 @@ export default function PlayerStatsSection({ userId }: Props) {
       const ratingAfterByGame: Record<string, number> = {};
       (historyForGames ?? []).forEach(h => { if (h.game_id) ratingAfterByGame[h.game_id] = h.rating; });
 
-      const summaries: MatchSummary[] = resultsRows.map(r => {
+      const summaries: MatchSummary[] = resultsRows.filter(r => gameMap[r.game_id]?.sport_type === sport).map(r => {
         const myTeam = myTeamByGame[r.game_id] ?? 'a';
         const roster = playersByGame[r.game_id] ?? [];
         const toPerson = (p: { player_id: string; player_name: string }): PersonRef =>
@@ -295,7 +297,7 @@ export default function PlayerStatsSection({ userId }: Props) {
 
     load();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, sport]);
 
   if (loading) {
     return (
@@ -330,9 +332,9 @@ export default function PlayerStatsSection({ userId }: Props) {
     <div className="mx-5 mb-3 space-y-3">
       {/* Rating + nível */}
       <div className="bg-white rounded-2xl border border-gray-200 p-5">
-        <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · Futevôlei</p>
+        <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(sport)}</p>
         {rating === null ? (
-          <p className="text-sm text-gray-500">Ainda sem partidas de futevôlei registradas.</p>
+          <p className="text-sm text-gray-500">Ainda sem partidas de {teamSportName(sport)} registradas.</p>
         ) : (
           <>
             <div className="flex items-center justify-between mb-1">
