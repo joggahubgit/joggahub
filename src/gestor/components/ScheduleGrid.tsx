@@ -144,6 +144,18 @@ export function freeMinutesFrom(slots: GridSlot[], startMin: number, cap = 360) 
   return Math.max(0, Math.min(limit - startMin, cap));
 }
 
+/** Hours needed to show all these slots and their bookings, rounded to full hours; 07–23 when empty. */
+export function timeRange(days: GridSlot[][]): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const slots of days) {
+    for (const s of slots) { lo = Math.min(lo, slotStart(s)); hi = Math.max(hi, slotEnd(s)); }
+    for (const b of buildBlocks(slots)) { lo = Math.min(lo, b.start); hi = Math.max(hi, b.end); }
+  }
+  if (!Number.isFinite(lo)) return DEFAULT_RANGE;
+  return [Math.floor(lo / 60) * 60, Math.min(Math.ceil(hi / 60) * 60, 1440)];
+}
+
 /** Occupancy of one court on one day. Capacity is the time covered by the slots the club created. */
 export function columnStats(col: Pick<GridColumn, 'slots'>, blocks: Block[], now: number | null) {
   const busy = blocks.filter(b => b.kind !== 'blocked');
@@ -191,6 +203,7 @@ interface Props {
   columnWidth: number;     // minimum width; columns stretch to fill the available space
   headerHeight: number;
   filter?: GridFilter;
+  range?: [number, number]; // same hours across several grids; default: this grid's own
   maxHeight?: string;
   scrollKey: string;       // re-scroll to "now"/first booking when this changes
   netCourtPrice: (cp: number | null | undefined, total: number | undefined) => number;
@@ -198,7 +211,7 @@ interface Props {
   onSlotClick: (slot: GridSlot) => void;
 }
 
-export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all', maxHeight, scrollKey, netCourtPrice, onEmptyCellClick, onSlotClick }: Props) {
+export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all', range, maxHeight, scrollKey, netCourtPrice, onEmptyCellClick, onSlotClick }: Props) {
   const now = useNowMinutes();
   const scrollRef = useRef<HTMLDivElement>(null);
   const todayStr = localDateStr(brNow());
@@ -207,16 +220,8 @@ export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all
 
   // ── One time axis for every column: union of all slots
   // (free ones included) and bookings; 07–23 when the period is empty.
-  const [rangeStart, rangeEnd] = useMemo(() => {
-    let lo = Infinity;
-    let hi = -Infinity;
-    columns.forEach((c, i) => {
-      for (const s of c.slots) { lo = Math.min(lo, slotStart(s)); hi = Math.max(hi, slotEnd(s)); }
-      for (const b of blocks[i]) { lo = Math.min(lo, b.start); hi = Math.max(hi, b.end); }
-    });
-    if (!Number.isFinite(lo)) return DEFAULT_RANGE;
-    return [Math.floor(lo / 60) * 60, Math.min(Math.ceil(hi / 60) * 60, 1440)];
-  }, [columns, blocks]);
+  const ownRange = useMemo(() => timeRange(columns.map(c => c.slots)), [columns]);
+  const [rangeStart, rangeEnd] = range ?? ownRange;
 
   const rows = Array.from({ length: Math.max(1, (rangeEnd - rangeStart) / STEP_MIN) }, (_, i) => rangeStart + i * STEP_MIN);
   const bodyHeight = rows.length * ROW_PX;

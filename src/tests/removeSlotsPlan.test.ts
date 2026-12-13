@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { inTimeWindow, planRemoval, type PlanGame } from '../gestor/components/removeSlotsPlan';
+import { addDaysIso, inTimeWindow, periodError, planRemoval, type PlanGame } from '../gestor/components/removeSlotsPlan';
 
 const NOW = '2026-12-12T12:00';
 const slot = (id: string, t: string) => ({ id, court_id: 'c', start_time: `${t}:00+00:00` });
@@ -8,6 +8,24 @@ const game = (o: Partial<PlanGame>): PlanGame => ({
   scheduled_at: '2026-12-15T10:00:00+00:00', scheduled_end_at: '2026-12-15T11:30:00+00:00', ...o,
 });
 const day = [slot('a', '2026-12-15T10:00'), slot('b', '2026-12-15T10:30'), slot('c', '2026-12-15T11:00'), slot('d', '2026-12-15T11:30')];
+
+describe('periodError', () => {
+  const T = '2026-12-13'; // amanhã
+  it('a partir de amanhã, até 21 dias contando os dois extremos', () => {
+    expect(periodError(T, T, T)).toBeNull();
+    expect(periodError(T, '2027-01-02', T)).toBeNull();       // 21 dias
+    expect(periodError(T, '2027-01-03', T)).toMatch('21 dias'); // 22 dias
+    expect(periodError('2027-03-01', '2027-03-21', T)).toBeNull(); // mais para a frente também pode
+  });
+  it('recusa hoje, datas invertidas e vazias', () => {
+    expect(periodError('2026-12-12', T, T)).toMatch('amanhã');
+    expect(periodError('2026-12-20', '2026-12-19', T)).toMatch('depois');
+    expect(periodError('', T, T)).toMatch('Escolha');
+  });
+  it('data digitada pela metade não quebra', () => {
+    expect(addDaysIso('12026-01-01', 1)).toBe('');
+  });
+});
 
 describe('inTimeWindow', () => {
   it('filters the hour on every day, end exclusive', () => {

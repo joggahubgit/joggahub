@@ -34,6 +34,26 @@ const ACTIVE = ['scheduled', 'confirmed_booking', 'pending_results'];
 const DEAD = ['cancelled', 'expired'];
 const key = (iso: string) => iso.substring(0, 16);
 
+/** Período máximo de uma remoção, contando o primeiro e o último dia. */
+export const MAX_REMOVAL_DAYS = 21;
+
+/** Soma dias a uma data "YYYY-MM-DD", sem depender do fuso do aparelho ('' se a data não existe). */
+export function addDaysIso(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().substring(0, 10);
+}
+
+/** Motivo de o período não ser aceito, ou null. O campo de data deixa digitar fora do limite. */
+export function periodError(start: string, end: string, tomorrow: string): string | null {
+  if (!start || !end) return 'Escolha a data inicial e a data final.';
+  if (start < tomorrow) return 'A data inicial precisa ser a partir de amanhã.';
+  if (end < start) return 'A data final precisa ser igual ou depois da inicial.';
+  if (end > addDaysIso(start, MAX_REMOVAL_DAYS - 1)) return `O período pode ter no máximo ${MAX_REMOVAL_DAYS} dias.`;
+  return null;
+}
+
 /** O horário do dia (não só o do primeiro/último dia) tem que estar na faixa. */
 export function inTimeWindow(startTime: string, from: string, to: string): boolean {
   const t = startTime.substring(11, 16);

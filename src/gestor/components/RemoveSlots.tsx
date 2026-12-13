@@ -7,8 +7,8 @@ import {
 import { supabase } from '@/lib/supabase-gestor';
 import { classSlotIds } from './classSlots';
 import { CHUNK, fetchByIds, fetchPaged } from './pagedQueries';
-import { brNow, wallNowIso } from '@/app/lib/wallClock';
-import { inTimeWindow, planRemoval, type PlanBooking, type PlanGame, type PlanSlot, type RemovalPlan, type SessionKind } from './removeSlotsPlan';
+import { wallNowIso } from '@/app/lib/wallClock';
+import { addDaysIso, inTimeWindow, MAX_REMOVAL_DAYS, periodError, planRemoval, type PlanBooking, type PlanGame, type PlanSlot, type RemovalPlan, type SessionKind } from './removeSlotsPlan';
 
 interface Props {
   onClose: () => void;
@@ -32,16 +32,9 @@ const quickHours = [
   '19:00','20:00','21:00','22:00','23:00','23:59',
 ];
 
-function isoToday() {
-  const d = brNow();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-}
-
-function isoOffset(days: number) {
-  const d = brNow();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-}
+/** Amanhã, no horário de Brasília (YYYY-MM-DD). */
+const isoTomorrow = () => addDaysIso(wallNowIso().substring(0, 10), 1);
+const lastDayFrom = (start: string) => addDaysIso(start, MAX_REMOVAL_DAYS - 1);
 
 interface Preview {
   total: number;
@@ -72,8 +65,8 @@ function slotCounts(plan: RemovalPlan): Record<SessionKind, number> {
 export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
   const [courts, setCourts] = useState<{ id: string; name: string }[]>([]);
   const [selectedCourtId, setSelectedCourtId] = useState<string>('all');
-  const [startDate, setStartDate] = useState(isoOffset(-180));
-  const [endDate, setEndDate] = useState(isoOffset(365));
+  const [startDate, setStartDate] = useState(isoTomorrow);
+  const [endDate, setEndDate] = useState(() => lastDayFrom(isoTomorrow()));
   const [selectedDays, setSelectedDays] = useState<string[]>(weekDays.map(d => d.id));
   const [timeFrom, setTimeFrom] = useState('00:00');
   const [timeTo, setTimeTo] = useState('23:59');
@@ -148,7 +141,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
   }
 
   async function loadPreview() {
-    if (selectedDays.length === 0) return;
+    if (selectedDays.length === 0 || periodError(startDate, endDate, isoTomorrow())) return;
     setLoadingPreview(true); setError(''); setConfirmed(false);
     try {
       const plan = await loadPlan();
@@ -182,6 +175,8 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
 
   async function handleExecute() {
     if (!confirmed || !preview) return;
+    // Janela aberta desde ontem: o "amanhã" escolhido já virou hoje
+    if (periodError(startDate, endDate, isoTomorrow())) { setStep('filter'); setPreview(null); setConfirmed(false); return; }
     setStep('executing');
     setError('');
 
@@ -253,7 +248,16 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
     else onClose();
   }
 
+  function changeStart(value: string) {
+    setStartDate(value);
+    // Mantém a data final dentro dos 21 dias a partir da nova inicial
+    if (value >= tomorrow && (endDate < value || endDate > lastDayFrom(value))) setEndDate(lastDayFrom(value));
+    setStep('filter'); setPreview(null); setConfirmed(false);
+  }
+
   const deletable = getDeletableCount();
+  const tomorrow = isoTomorrow();
+  const invalidPeriod = periodError(startDate, endDate, tomorrow);
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
@@ -302,8 +306,8 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                   <label className="block text-sm font-semibold text-gray-700 mb-2">Data inicial</label>
                   <div className="relative">
                     <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input type="date" value={startDate}
-                      onChange={e => { setStartDate(e.target.value); setStep('filter'); setPreview(null); }}
+                    <input type="date" value={startDate} min={tomorrow}
+                      onChange={e => changeStart(e.target.value)}
                       className="w-full pl-9 pr-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:outline-none focus:border-red-400" />
                   </div>
                 </div>
@@ -311,11 +315,14 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                   <label className="block text-sm font-semibold text-gray-700 mb-2">Data final</label>
                   <div className="relative">
                     <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input type="date" value={endDate} min={startDate}
-                      onChange={e => { setEndDate(e.target.value); setStep('filter'); setPreview(null); }}
+                    <input type="date" value={endDate} min={startDate || tomorrow} max={startDate ? lastDayFrom(startDate) : undefined}
+                      onChange={e => { setEndDate(e.target.value); setStep('filter'); setPreview(null); setConfirmed(false); }}
                       className="w-full pl-9 pr-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:outline-none focus:border-red-400" />
                   </div>
                 </div>
+                <p className={`col-span-2 -mt-1 text-xs ${invalidPeriod ? 'text-red-600 font-semibold' : 'text-gray-400'}`}>
+                  {invalidPeriod ?? `A partir de amanhã, até ${MAX_REMOVAL_DAYS} dias por vez.`}
+                </p>
               </div>
 
               {/* Dias */}
@@ -362,7 +369,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
               </div>
 
               {/* Buscar */}
-              <button onClick={loadPreview} disabled={loadingPreview || selectedDays.length === 0 || courts.length === 0}
+              <button onClick={loadPreview} disabled={loadingPreview || !!invalidPeriod || selectedDays.length === 0 || courts.length === 0}
                 className="w-full py-3 rounded-xl bg-gray-900 text-white font-semibold hover:bg-gray-800 transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-50">
                 {loadingPreview
                   ? <><Loader2 className="w-4 h-4 animate-spin" /> Buscando horários...</>

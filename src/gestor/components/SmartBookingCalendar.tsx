@@ -9,7 +9,7 @@ import { OpenGameModal } from './OpenGameModal';
 import { DynamicSlotModal } from './DynamicSlotModal';
 import { GestorBookingDetail } from './GestorBookingDetail';
 import { ArenaDayView, AgendaLegend } from './ArenaDayView';
-import { ScheduleGrid, freeMinutesFrom, type GridColumn } from './ScheduleGrid';
+import { ScheduleGrid, freeMinutesFrom, timeRange, type GridColumn } from './ScheduleGrid';
 import { CLASSES_ENABLED } from '@/app/lib/features';
 import { CreateDayUseModal } from './CreateDayUseModal';
 import { ClassDetailModal } from './ClassesPanel';
@@ -106,6 +106,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
   const [filterStatus, setFilterStatus] = useState<'all' | 'available' | 'booked' | 'blocked'>('all');
   const [selectedCourtId, setSelectedCourtId] = useState<string>('all');
   const [showCreateSlot, setShowCreateSlot] = useState(false);
+  const [createCourtId, setCreateCourtId] = useState<string | undefined>(); // quadra do botão "Criar horários" dela
   const [showRemoveSlots, setShowRemoveSlots] = useState(false);
   const [selectedDynamic, setSelectedDynamic] = useState<{
     courtId: string; courtName: string; date: Date; hour: string; pricePerHour: number;
@@ -345,6 +346,15 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
     .reduce((sum, s) => sum + netCourtPrice(s.booking?.court_price, s.booking?.total_price), 0);
   const hasSchedule = slots.length > 0;
 
+  // Semana: todas as quadras na mesma faixa de horas, para comparar uma com a outra
+  const weekRange = timeRange(displayDays.flatMap(day => displayCourts.map(c =>
+    slots.filter(s => s.court_id === c.id && s.start_time?.startsWith(isoDate(day))))));
+
+  function openCreate(courtId?: string) {
+    setCreateCourtId(courtId ?? (selectedCourtId === 'all' ? undefined : selectedCourtId));
+    setShowCreateSlot(true);
+  }
+
   /** Free cell clicked (an available slot): open the booking/block modal. */
   function openEmptyCell(court: Court, day: Date, hour: string) {
     const slot = getSlot(court.id, day, hour);
@@ -491,7 +501,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
 
           {/* Actions */}
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button onClick={() => setShowCreateSlot(true)}
+            <button onClick={() => openCreate()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 text-white text-sm font-semibold hover:bg-purple-700 transition-colors">
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Horários</span>
@@ -550,7 +560,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
           <p className="text-gray-500 font-semibold mb-1">Nenhum horário aberto {viewMode === 'day' ? 'neste dia' : 'nesta semana'}</p>
           <p className="text-sm text-gray-400 mb-4">Crie horários para que jogadores possam reservar.</p>
           <button
-            onClick={() => setShowCreateSlot(true)}
+            onClick={() => openCreate()}
             className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl font-semibold text-sm hover:bg-purple-700 transition-colors">
             <Plus className="w-4 h-4" />
             Criar horários
@@ -614,8 +624,19 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
                 </div>
               </div>
 
-              {!isCollapsed && (
+              {!isCollapsed && !slots.some(s => s.court_id === court.id) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <p className="text-sm text-gray-400">Nenhum horário aberto nesta semana</p>
+                  <button onClick={() => openCreate(court.id)}
+                    className="flex items-center gap-1.5 text-sm font-semibold text-purple-600 hover:text-purple-800 transition-colors">
+                    <Plus className="w-4 h-4" /> Criar horários
+                  </button>
+                </div>
+              )}
+
+              {!isCollapsed && slots.some(s => s.court_id === court.id) && (
                 <ScheduleGrid
+                  range={weekRange}
                   columns={columns}
                   columnWidth={150}
                   headerHeight={56}
@@ -645,7 +666,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       {showCreateSlot && (
         <CreateSchedule
           venueId={venueId}
-          initialCourtId={selectedCourtId === 'all' ? undefined : selectedCourtId}
+          initialCourtId={createCourtId}
           onClose={() => setShowCreateSlot(false)}
           onSaved={({ firstDate, courtId }) => {
             // Abre direto na quadra e no primeiro dia criados: na semana, com todas

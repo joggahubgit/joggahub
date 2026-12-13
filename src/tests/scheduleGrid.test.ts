@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildBlocks, columnStats, freeMinutesFrom, type GridSlot } from '../gestor/components/ScheduleGrid';
+import { buildBlocks, columnStats, freeMinutesFrom, timeRange, type GridSlot } from '../gestor/components/ScheduleGrid';
 
 const DAY = '2026-10-07';
 
@@ -37,6 +37,17 @@ describe('buildBlocks', () => {
       slot('16:00', '16:30'),
     ]);
     expect(blocks).toEqual([expect.objectContaining({ kind: 'blocked', start: 15 * 60, end: 16 * 60 })]);
+  });
+});
+
+describe('timeRange', () => {
+  it('cobre os horários de todas as quadras, em horas cheias', () => {
+    expect(timeRange([[slot('10:00', '10:30')], [], [slot('18:00', '18:30')]])).toEqual([10 * 60, 19 * 60]);
+  });
+  it('conta a duração real da reserva, e usa 07–23 sem nada', () => {
+    const booked = slot('10:00', '10:30', { is_available: false, booking: { id: 'b', payment_status: 'paid', total_price: 1, court_price: 1, scheduled_end_at: `${DAY}T11:30:00+00:00`, profiles: null } });
+    expect(timeRange([[booked]])).toEqual([10 * 60, 12 * 60]);
+    expect(timeRange([[], []])).toEqual([7 * 60, 23 * 60]);
   });
 });
 
