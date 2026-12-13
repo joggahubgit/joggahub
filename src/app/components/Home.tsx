@@ -8,7 +8,7 @@ import { CLASSES_ENABLED } from '../lib/features';
 import { UpcomingClassCard, useUpcomingClasses } from './classes/UpcomingClassCards';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
 import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
-import { GameTypeTag } from './GameTypePicker';
+import { OpenGameCard, fetchOpenGames, type OpenGame } from './OpenGameCard';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
 import { formatBRL } from '@/app/lib/classSchedule';
@@ -56,7 +56,7 @@ export default function Home() {
     (location.state as { firstLogin?: boolean } | null)?.firstLogin === true
   );
   const { profile, signOut, user } = useAuth();
-  const [recentGames, setRecentGames] = useState<any[]>([]);
+  const [recentGames, setRecentGames] = useState<OpenGame[]>([]);
   const [venues, setVenues] = useState<VenueCard[]>([]);
   const [upcomingGames, setUpcomingGames] = useState<UpcomingGame[]>([]);
   const [upcomingBookings, setUpcomingBookings] = useState<UpcomingBooking[]>([]);
@@ -304,25 +304,8 @@ export default function Home() {
         })
         .subscribe();
 
-    // Games — flat query only (exclude full and already-started games)
-    const nowIso = wallNowIso();
-    supabase
-      .from('games')
-      // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-      .select('id, court_id, price_per_player, max_players, current_players, skill_level, game_type, is_open, scheduled_at, status, courts!inner(venues!inner(is_public))')
-      .eq('courts.venues.is_public', true)
-      .in('courts.sport_type', ACTIVE_SPORTS)
-      .eq('is_open', true)
-      .in('status', ['scheduled', 'confirmed_booking'])
-      .gte('scheduled_at', nowIso)
-      .order('scheduled_at', { ascending: true })
-      .limit(10) // fetch extra so we still have 3 after filtering out full ones
-      .then(({ data }) => {
-        if (data) {
-          const available = data.filter(g => g.current_players < g.max_players);
-          setRecentGames(available.slice(0, 3));
-        }
-      });
+    // Partidas abertas com vaga que ainda não começaram
+    fetchOpenGames(3).then(setRecentGames);
 
     // Clubs — fetch venues then their courts separately
     async function fetchVenues() {
@@ -609,30 +592,7 @@ export default function Home() {
             {/* Partida aberta · Day use (do clube) junto com os jogos abertos, em ordem de data */}
             {[
               ...openDayUses.slice(0, 3).map(d => ({ at: d.startsAt, key: `du_${d.id}`, node: <DayUseListCard d={d} compact /> })),
-              ...recentGames.map(game => ({ at: game.scheduled_at ?? '', key: `g_${game.id}`, node: (
-              <div onClick={() => navigate(`/open-game/${game.id}`)} className="bg-white rounded-xl p-4 border border-gray-200 cursor-pointer hover:shadow-md transition-shadow">
-                <div className="flex items-start justify-between mb-2">
-                  <div>
-                    <div className="font-semibold text-gray-900">Jogo Aberto</div>
-                    {game.scheduled_at && (
-                      <div className="flex items-center gap-1 text-sm text-gray-600 mt-1">
-                        <MapPin className="w-4 h-4" />
-                        <span>{wallDate(game.scheduled_at, { day: '2-digit', month: '2-digit', year: '2-digit' })} {wallTime(game.scheduled_at)}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-right">
-                    <div className="font-semibold text-violet-600">{formatBRL(Number(game.price_per_player))}</div>
-                    <div className="text-xs text-gray-500">por pessoa</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4 text-sm">
-                  <div className="flex items-center gap-1 text-gray-600"><Users className="w-4 h-4" /><span>{game.current_players}/{game.max_players}</span></div>
-                  <GameTypeTag gameType={game.game_type} />
-                  {game.skill_level && <span className="px-2 py-1 bg-violet-100 text-violet-700 rounded-full text-xs">{game.skill_level}</span>}
-                </div>
-              </div>
-              ) })),
+              ...recentGames.map(game => ({ at: game.startsAt, key: `g_${game.id}`, node: <OpenGameCard game={game} /> })),
             ]
               .sort((a, b) => a.at.substring(0, 19).localeCompare(b.at.substring(0, 19)))
               .map(item => <Fragment key={item.key}>{item.node}</Fragment>)}

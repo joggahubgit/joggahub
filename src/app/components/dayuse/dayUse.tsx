@@ -89,7 +89,7 @@ export function DayUseListCard({ d, compact }: { d: DayUseCard; compact?: boolea
       </div>
       <div className="flex items-center gap-1.5 text-sm text-gray-600 mb-3">
         <Clock className="w-4 h-4" />
-        <span className="capitalize">{wallDate(d.startsAt, { weekday: 'short', day: 'numeric', month: 'short' })} · {wallTime(d.startsAt)}–{wallTime(d.endsAt)}</span>
+        <span className="inline-block first-letter:uppercase">{wallDate(d.startsAt, { weekday: 'short', day: 'numeric', month: 'short' })} · {wallTime(d.startsAt)}–{wallTime(d.endsAt)}</span>
       </div>
       <div className="flex items-center justify-between text-sm">
         <div className="flex items-center gap-2">

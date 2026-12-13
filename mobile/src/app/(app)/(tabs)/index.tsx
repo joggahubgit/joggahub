@@ -18,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, Calendar, GraduationCap, MapPin, Menu, Search, Trophy, Users, X, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
-import { GameTypeTag } from '@/components/GameType';
+import { OpenGameCard } from '@/components/OpenGameCard';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchOpenGames, fetchUpcomingGames, type UpcomingGame } from '@/features/games/api';
 import { fetchUnreadCount, fetchUpcomingBookings, fetchVenueCards, type UpcomingBooking } from '@/features/home/api';
@@ -371,41 +371,7 @@ export default function Home() {
           ) : (
             <View className="gap-3">
               {open.data.map(game => (
-                <Pressable
-                  key={game.id}
-                  onPress={() => router.push({ pathname: '/game/[id]', params: { id: game.id } })}
-                  className="bg-white rounded-xl p-4 border border-gray-200"
-                >
-                  <View className="flex-row items-start justify-between mb-2">
-                    <View>
-                      <Text className="font-semibold text-gray-900 text-base">Jogo Aberto</Text>
-                      <View className="flex-row items-center gap-1 mt-1">
-                        <MapPin size={16} color={palette.gray['600']} />
-                        <Text className="text-sm text-gray-600">
-                          {wallDate(game.scheduledAt, { day: '2-digit', month: '2-digit', year: '2-digit' })} {wallTime(game.scheduledAt)}
-                        </Text>
-                      </View>
-                    </View>
-                    <View className="items-end">
-                      <Text className="font-semibold text-violet-600 text-base">{formatBRL(Number(game.pricePerPlayer))}</Text>
-                      <Text className="text-xs text-gray-500">por pessoa</Text>
-                    </View>
-                  </View>
-                  <View className="flex-row items-center gap-4">
-                    <View className="flex-row items-center gap-1">
-                      <Users size={16} color={palette.gray['600']} />
-                      <Text className="text-sm text-gray-600">
-                        {game.currentPlayers}/{game.maxPlayers}
-                      </Text>
-                    </View>
-                    <GameTypeTag gameType={game.gameType} />
-                    {!!game.skillLevel && (
-                      <View className="px-2 py-1 bg-violet-100 rounded-full">
-                        <Text className="text-violet-700 text-xs">{game.skillLevel}</Text>
-                      </View>
-                    )}
-                  </View>
-                </Pressable>
+                <OpenGameCard key={game.id} game={game} />
               ))}
             </View>
           )}
