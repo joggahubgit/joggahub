@@ -26,7 +26,7 @@ export interface PlanSession {
 export interface RemovalPlan {
   free: string[];
   sessions: PlanSession[];
-  /** Nunca saem: já passaram (histórico) ou a partida começa fora do filtro. */
+  /** Nunca saem: histórico, partida em andamento ou que começa fora do filtro. */
   kept: string[];
 }
 
@@ -46,9 +46,9 @@ export function addDaysIso(date: string, days: number): string {
 }
 
 /** Motivo de o período não ser aceito, ou null. O campo de data deixa digitar fora do limite. */
-export function periodError(start: string, end: string, tomorrow: string): string | null {
+export function periodError(start: string, end: string, today: string): string | null {
   if (!start || !end) return 'Escolha a data inicial e a data final.';
-  if (start < tomorrow) return 'A data inicial precisa ser a partir de amanhã.';
+  if (start < today) return 'A data inicial não pode ser antes de hoje.';
   if (end < start) return 'A data final precisa ser igual ou depois da inicial.';
   if (end > addDaysIso(start, MAX_REMOVAL_DAYS - 1)) return `O período pode ter no máximo ${MAX_REMOVAL_DAYS} dias.`;
   return null;
@@ -59,6 +59,9 @@ export function inTimeWindow(startTime: string, from: string, to: string): boole
   const t = startTime.substring(11, 16);
   return t >= from && t < to;
 }
+
+/** Ainda não começou? Só esses podem ser removidos. `now`: "YYYY-MM-DDTHH:MM" de Brasília. */
+export const isFutureSlot = (startTime: string, now: string) => key(startTime) > now;
 
 /** `now` no mesmo formato dos horários gravados: "YYYY-MM-DDTHH:MM" de Brasília. */
 export function planRemoval(slots: PlanSlot[], bookings: PlanBooking[], games: PlanGame[], now: string): RemovalPlan {

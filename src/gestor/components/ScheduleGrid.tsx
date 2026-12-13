@@ -273,7 +273,7 @@ export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all
         </div>
 
         {columns.map((col, ci) => {
-          // Verde = horário livre criado pelo clube, e só ele: o mesmo que o jogador vê
+          // Verde = horário livre que ainda dá para reservar, o mesmo que o jogador vê
           const freeStarts = new Set(col.slots.filter(s => s.is_available && !s.booking && !s.game).map(slotStart));
           const isOpen = (m: number) => freeStarts.has(m);
           const colBlocks = blocks[ci];
@@ -289,7 +289,20 @@ export function ScheduleGrid({ columns, columnWidth, headerHeight, filter = 'all
                 {rows.map(m => {
                   const line = m % 60 === 0 ? 'border-t border-gray-200' : 'border-t border-dashed border-gray-100';
                   const free = isOpen(m) && !occupied(m);
-                  if (free && showFree) {
+                  // Já começou: nenhum jogador consegue reservar. O da meia hora atual
+                  // ainda abre, para o clube registrar quem chegou na hora.
+                  const started = col.dateStr < todayStr || (col.dateStr === todayStr && now >= m);
+                  if (free && started && filter === 'all') {
+                    const over = col.dateStr < todayStr || now >= m + STEP_MIN;
+                    return (
+                      <button key={m} disabled={over} onClick={() => onEmptyCellClick(col.courtId, col.date, fromMin(m))}
+                        title={over ? 'Este horário já passou' : 'Este horário já começou'} className={`absolute inset-x-0 ${line} bg-gray-100/70 text-left ${over ? 'cursor-default' : 'hover:bg-gray-200 transition-colors'}`}
+                        style={{ top: top(m), height: ROW_PX }}>
+                        <span className="text-[10px] text-gray-400 font-medium pl-2 tabular-nums">{fromMin(m)}</span>
+                      </button>
+                    );
+                  }
+                  if (free && !started && showFree) {
                     return (
                       <button key={m} onClick={() => onEmptyCellClick(col.courtId, col.date, fromMin(m))}
                         className={`absolute inset-x-0 ${line} bg-green-50/50 hover:bg-green-100 group transition-colors text-left`}

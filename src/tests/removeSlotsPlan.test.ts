@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addDaysIso, inTimeWindow, periodError, planRemoval, type PlanGame } from '../gestor/components/removeSlotsPlan';
+import { addDaysIso, inTimeWindow, isFutureSlot, periodError, planRemoval, type PlanGame } from '../gestor/components/removeSlotsPlan';
 
 const NOW = '2026-12-12T12:00';
 const slot = (id: string, t: string) => ({ id, court_id: 'c', start_time: `${t}:00+00:00` });
@@ -10,15 +10,15 @@ const game = (o: Partial<PlanGame>): PlanGame => ({
 const day = [slot('a', '2026-12-15T10:00'), slot('b', '2026-12-15T10:30'), slot('c', '2026-12-15T11:00'), slot('d', '2026-12-15T11:30')];
 
 describe('periodError', () => {
-  const T = '2026-12-13'; // amanhã
-  it('a partir de amanhã, até 21 dias contando os dois extremos', () => {
+  const T = '2026-12-13'; // hoje
+  it('a partir de hoje, até 21 dias contando os dois extremos', () => {
     expect(periodError(T, T, T)).toBeNull();
     expect(periodError(T, '2027-01-02', T)).toBeNull();       // 21 dias
     expect(periodError(T, '2027-01-03', T)).toMatch('21 dias'); // 22 dias
     expect(periodError('2027-03-01', '2027-03-21', T)).toBeNull(); // mais para a frente também pode
   });
-  it('recusa hoje, datas invertidas e vazias', () => {
-    expect(periodError('2026-12-12', T, T)).toMatch('amanhã');
+  it('recusa dias passados, datas invertidas e vazias', () => {
+    expect(periodError('2026-12-12', T, T)).toMatch('antes de hoje');
     expect(periodError('2026-12-20', '2026-12-19', T)).toMatch('depois');
     expect(periodError('', T, T)).toMatch('Escolha');
   });
@@ -34,6 +34,18 @@ describe('inTimeWindow', () => {
     expect(inTimeWindow('2026-12-18T19:30:00+00:00', '18:00', '20:00')).toBe(true);
     expect(inTimeWindow('2026-12-18T20:00:00+00:00', '18:00', '20:00')).toBe(false);
     expect(inTimeWindow('2026-12-18T23:30:00+00:00', '00:00', '23:59')).toBe(true);
+  });
+});
+
+describe('remoção no mesmo dia', () => {
+  it('só horários que ainda não começaram', () => {
+    const at = (t: string) => isFutureSlot(`2026-12-12T${t}:00+00:00`, NOW);
+    expect([at('11:30'), at('12:00'), at('12:30')]).toEqual([false, false, true]);
+  });
+  it('partida em andamento fica inteira na agenda', () => {
+    const today = [slot('b', '2026-12-12T12:30'), slot('c', '2026-12-12T13:00')];
+    const p = planRemoval(today, [], [game({ scheduled_at: '2026-12-12T11:30:00+00:00', scheduled_end_at: '2026-12-12T13:00:00+00:00' })], NOW);
+    expect(p).toEqual({ free: ['c'], sessions: [], kept: ['b'] });
   });
 });
 

@@ -8,7 +8,7 @@ import { supabase } from '@/lib/supabase-gestor';
 import { classSlotIds } from './classSlots';
 import { CHUNK, fetchByIds, fetchPaged } from './pagedQueries';
 import { wallNowIso } from '@/app/lib/wallClock';
-import { addDaysIso, inTimeWindow, MAX_REMOVAL_DAYS, periodError, planRemoval, type PlanBooking, type PlanGame, type PlanSlot, type RemovalPlan, type SessionKind } from './removeSlotsPlan';
+import { addDaysIso, inTimeWindow, isFutureSlot, MAX_REMOVAL_DAYS, periodError, planRemoval, type PlanBooking, type PlanGame, type PlanSlot, type RemovalPlan, type SessionKind } from './removeSlotsPlan';
 
 interface Props {
   onClose: () => void;
@@ -32,8 +32,9 @@ const quickHours = [
   '19:00','20:00','21:00','22:00','23:00','23:59',
 ];
 
-/** Amanhã, no horário de Brasília (YYYY-MM-DD). */
-const isoTomorrow = () => addDaysIso(wallNowIso().substring(0, 10), 1);
+/** Hoje e amanhã, no horário de Brasília (YYYY-MM-DD). */
+const isoToday = () => wallNowIso().substring(0, 10);
+const isoTomorrow = () => addDaysIso(isoToday(), 1);
 const lastDayFrom = (start: string) => addDaysIso(start, MAX_REMOVAL_DAYS - 1);
 
 interface Preview {
@@ -42,7 +43,7 @@ interface Preview {
   withPaidBookings: number;
   withGames: number;
   freeSlots: number;   // no booking, no game
-  kept: number;        // past sessions, or sessions that start outside the filter
+  kept: number;        // games under way, or that start outside the filter
 }
 
 type Step = 'filter' | 'preview' | 'executing' | 'done';
@@ -52,6 +53,7 @@ interface ExecutionResult {
   cancelledBookings: number;
   cancelledPaidBookings: number;
   cancelledGames: number;
+  failedRefunds: number;
   errors: string[];
 }
 
@@ -79,6 +81,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
   const [step, setStep] = useState<Step>('filter');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [slotsByKind, setSlotsByKind] = useState<Record<SessionKind, number>>({ pending: 0, paid: 0, game: 0 });
+  const [startedCount, setStartedCount] = useState(0); // horários de hoje que já começaram: ficam na agenda
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
@@ -116,7 +119,10 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
       .gte('start_time', `${startDate}T00:00:00`)
       .lte('start_time', `${endDate}T23:59:59`)
       .order('start_time').order('id').range(from, to));
-    const inFilter = slotRows.filter(s => dates.has(s.start_time.substring(0, 10)) && inTimeWindow(s.start_time, timeFrom, timeTo));
+    const now = wallNowIso().substring(0, 16);
+    const chosen = slotRows.filter(s => dates.has(s.start_time.substring(0, 10)) && inTimeWindow(s.start_time, timeFrom, timeTo));
+    const inFilter = chosen.filter(s => isFutureSlot(s.start_time, now));
+    setStartedCount(chosen.length - inFilter.length);
 
     // Horários de aula ficam de fora: só saem cancelando o curso (seção Aulas)
     const classIds = await classSlotIds(inFilter.map(s => s.id));
@@ -137,11 +143,11 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
         .order('id').range(from, to)),
     ]);
     const games = [...new Map([...gamesOnSlots, ...gamesInPeriod].map(g => [g.id, g])).values()];
-    return planRemoval(slots, bookings, games, wallNowIso().substring(0, 16));
+    return planRemoval(slots, bookings, games, now);
   }
 
   async function loadPreview() {
-    if (selectedDays.length === 0 || periodError(startDate, endDate, isoTomorrow())) return;
+    if (selectedDays.length === 0 || periodError(startDate, endDate, isoToday())) return;
     setLoadingPreview(true); setError(''); setConfirmed(false);
     try {
       const plan = await loadPlan();
@@ -175,8 +181,8 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
 
   async function handleExecute() {
     if (!confirmed || !preview) return;
-    // Janela aberta desde ontem: o "amanhã" escolhido já virou hoje
-    if (periodError(startDate, endDate, isoTomorrow())) { setStep('filter'); setPreview(null); setConfirmed(false); return; }
+    // Janela aberta desde ontem: o "hoje" escolhido já passou
+    if (periodError(startDate, endDate, isoToday())) { setStep('filter'); setPreview(null); setConfirmed(false); return; }
     setStep('executing');
     setError('');
 
@@ -195,13 +201,14 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
     let cancelledBookings = 0;
     let cancelledPaidBookings = 0;
     let cancelledGames = 0;
+    let failedRefunds = 0;
     let deletedSlots = 0;
     const toDelete = [...plan.free];
     const cancelKind: Record<SessionKind, boolean> = { pending: cancelPendingBookings, paid: cancelPaidBookings, game: cancelGames };
 
     for (const session of plan.sessions) {
       if (!cancelKind[session.kind]) continue; // reserva/partida mantida, com todos os horários dela
-      const { error: fnErr } = session.bookingId
+      const { data, error: fnErr } = session.bookingId
         ? await supabase.functions.invoke('cancel-booking', { body: { bookingId: session.bookingId } })
         : await supabase.functions.invoke('cancel-game', { body: { gameId: session.gameId } });
       if (fnErr) {
@@ -209,6 +216,9 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
         errors.push(body?.error ?? fnErr.message ?? 'Erro ao cancelar uma reserva');
         continue; // não cancelou: os horários ficam
       }
+      // Reserva sem pagamento não tem o que devolver
+      const refunds: { status: string }[] = data?.refunds ?? [];
+      if (session.kind !== 'pending' && ((data?.was_paid && !data.stripe_refunded) || refunds.some(r => r.status !== 'released'))) failedRefunds++;
       if (session.bookingId) {
         cancelledBookings++;
         if (session.kind === 'paid') cancelledPaidBookings++;
@@ -238,7 +248,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
       }
     }
 
-    setResult({ deletedSlots, cancelledBookings, cancelledPaidBookings, cancelledGames, errors });
+    setResult({ deletedSlots, cancelledBookings, cancelledPaidBookings, cancelledGames, failedRefunds, errors });
     setStep('done'); // a agenda recarrega ao fechar, depois de ver o resumo
   }
 
@@ -251,13 +261,13 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
   function changeStart(value: string) {
     setStartDate(value);
     // Mantém a data final dentro dos 21 dias a partir da nova inicial
-    if (value >= tomorrow && (endDate < value || endDate > lastDayFrom(value))) setEndDate(lastDayFrom(value));
+    if (value >= today && (endDate < value || endDate > lastDayFrom(value))) setEndDate(lastDayFrom(value));
     setStep('filter'); setPreview(null); setConfirmed(false);
   }
 
   const deletable = getDeletableCount();
-  const tomorrow = isoTomorrow();
-  const invalidPeriod = periodError(startDate, endDate, tomorrow);
+  const today = isoToday();
+  const invalidPeriod = periodError(startDate, endDate, today);
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
@@ -306,7 +316,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                   <label className="block text-sm font-semibold text-gray-700 mb-2">Data inicial</label>
                   <div className="relative">
                     <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input type="date" value={startDate} min={tomorrow}
+                    <input type="date" value={startDate} min={today}
                       onChange={e => changeStart(e.target.value)}
                       className="w-full pl-9 pr-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:outline-none focus:border-red-400" />
                   </div>
@@ -315,13 +325,15 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                   <label className="block text-sm font-semibold text-gray-700 mb-2">Data final</label>
                   <div className="relative">
                     <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input type="date" value={endDate} min={startDate || tomorrow} max={startDate ? lastDayFrom(startDate) : undefined}
+                    <input type="date" value={endDate} min={startDate || today} max={startDate ? lastDayFrom(startDate) : undefined}
                       onChange={e => { setEndDate(e.target.value); setStep('filter'); setPreview(null); setConfirmed(false); }}
                       className="w-full pl-9 pr-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:outline-none focus:border-red-400" />
                   </div>
                 </div>
                 <p className={`col-span-2 -mt-1 text-xs ${invalidPeriod ? 'text-red-600 font-semibold' : 'text-gray-400'}`}>
-                  {invalidPeriod ?? `A partir de amanhã, até ${MAX_REMOVAL_DAYS} dias por vez.`}
+                  {invalidPeriod ?? (startDate === today
+                    ? `De hoje, só entram os horários que ainda não começaram. Até ${MAX_REMOVAL_DAYS} dias por vez.`
+                    : `A partir de hoje, até ${MAX_REMOVAL_DAYS} dias por vez.`)}
                 </p>
               </div>
 
@@ -444,7 +456,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold text-gray-800">Reservas pagas</p>
                             <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
-                              <Bell className="w-3 h-3" /> Notificados · Reembolso manual necessário
+                              <Bell className="w-3 h-3" /> Jogadores notificados · Reembolso automático
                             </p>
                           </div>
                           <span className="text-sm font-bold text-red-600 bg-red-100 px-2.5 py-1 rounded-full flex-shrink-0">
@@ -480,7 +492,13 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
 
                     {preview.kept > 0 && (
                       <p className="text-xs text-gray-500 mt-3">
-                        {preview.kept} horário{preview.kept !== 1 ? 's ficam' : ' fica'} na agenda: já {preview.kept !== 1 ? 'passaram' : 'passou'} e {preview.kept !== 1 ? 'têm' : 'tem'} histórico, ou {preview.kept !== 1 ? 'fazem' : 'faz'} parte de uma partida que começa antes da faixa escolhida.
+                        {preview.kept} horário{preview.kept !== 1 ? 's ficam' : ' fica'} na agenda: {preview.kept !== 1 ? 'fazem' : 'faz'} parte de uma partida que já começou ou que começa antes da faixa escolhida.
+                      </p>
+                    )}
+
+                    {startedCount > 0 && (
+                      <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 mt-3">
+                        {startedCount === 1 ? '1 horário de hoje já começou e continua' : `${startedCount} horários de hoje já começaram e continuam`} na agenda.
                       </p>
                     )}
 
@@ -502,7 +520,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                           <div className="mt-3 flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3">
                             <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
                             <p className="text-xs text-amber-800">
-                              <strong>{preview.withPaidBookings} reserva{preview.withPaidBookings > 1 ? 's pagas' : ' paga'}</strong> {preview.withPaidBookings > 1 ? 'precisam' : 'precisa'} de reembolso manual após o cancelamento.
+                              <strong>{preview.withPaidBookings} reserva{preview.withPaidBookings > 1 ? 's pagas' : ' paga'}</strong> {preview.withPaidBookings > 1 ? 'serão canceladas' : 'será cancelada'} e o valor volta para os jogadores automaticamente.
                             </p>
                           </div>
                         )}
@@ -587,11 +605,16 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
                     <span className="font-bold text-blue-700">{result.cancelledGames}</span>
                   </div>
                 )}
-                {result.cancelledPaidBookings > 0 && (
+                {result.cancelledPaidBookings > 0 && result.failedRefunds === 0 && (
+                  <p className="text-sm text-gray-600 p-3.5 bg-gray-50 rounded-xl border border-gray-200">
+                    O valor das reservas pagas volta para os jogadores automaticamente. Você não precisa fazer nada.
+                  </p>
+                )}
+                {result.failedRefunds > 0 && (
                   <div className="flex items-start gap-2.5 p-3.5 bg-amber-50 rounded-xl border border-amber-200">
                     <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5 flex-shrink-0" />
                     <p className="text-sm text-amber-800">
-                      Lembre-se de processar os reembolsos manualmente para as reservas pagas canceladas.
+                      {result.failedRefunds === 1 ? 'Em 1 cancelamento o reembolso automático falhou.' : `Em ${result.failedRefunds} cancelamentos o reembolso automático falhou.`} Entre em contato com o suporte.
                     </p>
                   </div>
                 )}

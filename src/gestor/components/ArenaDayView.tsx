@@ -102,6 +102,7 @@ export function AgendaLegend() {
   return (
     <div className="ml-auto hidden lg:flex items-center gap-3 text-[11px] text-gray-500">
       <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-green-50 border border-green-200" />Livre</span>
+      <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-gray-100 border border-gray-200" />Já passou</span>
       {(['scheduled', 'live', 'done', 'pending'] as BookingState[]).map(s => (
         <span key={s} className="flex items-center gap-1"><span className={`w-2.5 h-2.5 rounded-sm border-l-2 ${STATE_STYLE[s].card}`} />{STATE_STYLE[s].label}</span>
       ))}
