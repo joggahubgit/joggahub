@@ -9,7 +9,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   METADATA_VERSION, UserError, assertReturnUrl, checkoutExpiresAt, corsHeaders, durationOrNull, gameTypeOf, json,
-  playerRule, round2, serviceFeeFor, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
+  playerRule, priceBooking, round2, serviceFeeFor, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
 } from '../_shared/checkout.ts';
 import { customerFor, scheduledCheckoutParams, shouldSchedule } from '../_shared/scheduled.ts';
 
@@ -51,28 +51,24 @@ serve(async (req) => {
       throw new UserError('Esta arena ainda não está recebendo reservas pelo app.');
     }
 
-    // ── Slot: pre-created (slotId) or dynamic (startTime) ──
-    let startTime: string;
-    let pricePerHour = Number(court.price_per_hour) || 0;
-    const slotMeta: Record<string, string> = {};
+    // ── Slot created by the club: by id, or by start time ──
+    let slotQuery = db.from('slots')
+      .select('id, court_id, start_time, is_available, price_override, extra_hour_price')
+      .eq('court_id', court.id);
     if (body.slotId) {
-      const { data: slot } = await db.from('slots')
-        .select('id, court_id, start_time, is_available, price_override')
-        .eq('id', body.slotId).maybeSingle();
-      if (!slot || slot.court_id !== court.id) throw new UserError('Horário não encontrado.');
-      if (!slot.is_available) throw new UserError('Este horário já foi reservado.');
-      const { data: activeGame } = await db.from('games').select('id').eq('slot_id', slot.id)
-        .not('status', 'in', '("expired","cancelled")').maybeSingle();
-      if (activeGame) throw new UserError('Este horário já tem uma partida.');
-      startTime = slot.start_time;
-      if (slot.price_override != null) pricePerHour = Number(slot.price_override);
-      slotMeta.slotId = slot.id;
+      slotQuery = slotQuery.eq('id', body.slotId);
     } else if (typeof body.startTime === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(body.startTime)) {
-      startTime = body.startTime;
-      slotMeta.startTime = wallStart(startTime);
+      slotQuery = slotQuery.eq('start_time', wallStart(body.startTime));
     } else {
       throw new UserError('Horário não informado.');
     }
+    const { data: slot } = await slotQuery.maybeSingle();
+    if (!slot) throw new UserError('Horário não encontrado.');
+    if (!slot.is_available) throw new UserError('Este horário já foi reservado.');
+    const { data: activeGame } = await db.from('games').select('id').eq('slot_id', slot.id)
+      .not('status', 'in', '("expired","cancelled")').maybeSingle();
+    if (activeGame) throw new UserError('Este horário já tem uma partida.');
+    const startTime: string = slot.start_time;
     if (wallMs(startTime) <= wallNowMs()) throw new UserError('Este horário já passou.');
 
     // The whole session must still be free.
@@ -82,8 +78,7 @@ serve(async (req) => {
       .gte('start_time', startWall).lt('start_time', wallAddMinutes(startWall, durationMins));
     if (taken?.length) throw new UserError('Parte deste horário já foi reservada. Escolha outro horário.');
 
-    if (!pricePerHour) throw new UserError('Preço da quadra não encontrado');
-    const courtPrice = round2(pricePerHour * (durationMins / 60));
+    const { courtPrice, pricePerHour } = await priceBooking(db, court, slot, durationMins);
     const rule = playerRule(court.sport_type);
     const requested = Number(body.maxPlayers);
     const maxPlayers = payMode === 'split'
@@ -103,7 +98,7 @@ serve(async (req) => {
     const md: Record<string, string> = {
       kind: 'private_game',
       courtId: court.id,
-      ...slotMeta,
+      slotId: slot.id,
       durationMins: String(durationMins),
       payMode,
       gameType: gameTypeOf(body.gameType),

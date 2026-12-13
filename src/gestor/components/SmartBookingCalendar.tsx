@@ -32,6 +32,7 @@ interface Slot {
   end_time: string;
   is_available: boolean;
   price_override: number | null;
+  extra_hour_price: number | null;
   booking?: {
     id: string;
     payment_status: string;
@@ -113,6 +114,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
     slotTotalPrice?: number;
     existingSlotId?: string; existingEndHour?: string;
     maxMinutes?: number;
+    extraHourPrice: number | null;
   } | null>(null);
   const [collapsedCourts, setCollapsedCourts] = useState<Set<string>>(new Set());
   const [dayUseDraft, setDayUseDraft] = useState<{ courtId: string; date: string; start: string } | null>(null);
@@ -163,7 +165,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
 
       const slotRows = await fetchPaged<Omit<Slot, 'booking' | 'game' | 'classInfo'>>((from, to) => supabase
         .from('slots')
-        .select('id, court_id, start_time, end_time, is_available, price_override')
+        .select('id, court_id, start_time, end_time, is_available, price_override, extra_hour_price')
         .in('court_id', validCourts.map(c => c.id))
         .gte('start_time', `${fromDate}T00:00:00`)
         .lte('start_time', `${toDate}T23:59:59`)
@@ -378,6 +380,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       date: day,
       hour,
       maxMinutes: freeMinutesFrom(courtDaySlots, h * 60 + m),
+      extraHourPrice: slot?.extra_hour_price ?? null,
       pricePerHour: isSessionSlot ? 0 : (slot?.price_override ?? 0),
       slotTotalPrice: isSessionSlot && slot?.price_override != null ? slot.price_override : undefined,
       // Only lock to existing slot when it has a fixed session duration (> 30 min)
@@ -708,6 +711,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
           date={selectedDynamic.date}
           hour={selectedDynamic.hour}
           pricePerHour={selectedDynamic.pricePerHour}
+          extraHourPrice={selectedDynamic.extraHourPrice}
           slotTotalPrice={selectedDynamic.slotTotalPrice}
           existingSlotId={selectedDynamic.existingSlotId}
           existingEndHour={selectedDynamic.existingEndHour}

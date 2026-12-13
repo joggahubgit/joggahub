@@ -1,6 +1,8 @@
 // Shared rules for the checkout functions (create-*-checkout-session, stripe-webhook,
 // finalize-checkout). Keep in sync with src/app/lib/gameConfig.ts.
 
+import { bookingPrice, openForWhole } from './courtPricing.ts';
+
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -118,3 +120,30 @@ export const checkoutExpiresAt = () => Math.floor(Date.now() / 1000) + 30 * 60;
 
 /** Error that is safe to show to the payer. */
 export class UserError extends Error {}
+
+/**
+ * Price of the court for a player's booking, from the slot it starts in (first
+ * hour + additional hours). Refuses a game that would end after the court closes.
+ */
+export async function priceBooking(
+  // deno-lint-ignore no-explicit-any
+  db: any,
+  court: { id: string; price_per_hour: number | null },
+  slot: { start_time: string; price_override: number | null; extra_hour_price: number | null },
+  durationMins: number,
+) {
+  const startWall = wallStart(slot.start_time);
+  const pricePerHour = Number(slot.price_override ?? court.price_per_hour) || 0;
+  const extraHour = slot.price_override != null && slot.extra_hour_price != null ? Number(slot.extra_hour_price) : null;
+  const courtPrice = bookingPrice(pricePerHour, extraHour, durationMins);
+  if (!courtPrice) throw new UserError('Preço da quadra não encontrado');
+
+  const { data: slots, error } = await db.from('slots').select('start_time, end_time')
+    .eq('court_id', court.id)
+    .lt('start_time', wallAddMinutes(startWall, durationMins)).gt('end_time', startWall);
+  if (error) throw new Error(`slots: ${error.message}`);
+  if (!openForWhole(slots ?? [], startWall, durationMins)) {
+    throw new UserError('A quadra não fica aberta até o fim desta partida. Escolha outro horário ou uma duração menor.');
+  }
+  return { courtPrice, pricePerHour };
+}

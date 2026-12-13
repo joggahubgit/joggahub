@@ -4,6 +4,7 @@ import {
   CheckCircle, Users,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
+import { bookingPrice } from '@/app/lib/courtPricing';
 
 interface Profile { id: string; name: string; phone: string; }
 
@@ -13,6 +14,7 @@ interface Props {
   date: Date;
   hour: string;           // "09:00"
   pricePerHour: number;
+  extraHourPrice: number | null; // preço de cada hora depois da 1ª; null = igual a pricePerHour
   slotTotalPrice?: number; // fixed total price for the slot (CreateAvailability); overrides per-hour calc
   existingSlotId?: string; // set when slot record already exists (e.g. after cancelled booking)
   existingEndHour?: string; // end time of the existing slot, e.g. "23:30"
@@ -52,7 +54,7 @@ function buildISO(date: Date, time: string): string {
   return `${isoDate(date)}T${time}:00`;
 }
 
-export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour, slotTotalPrice, existingSlotId, existingEndHour, maxMinutes = 360, onClose, onRefresh, onDayUse }: Props) {
+export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour, extraHourPrice, slotTotalPrice, existingSlotId, existingEndHour, maxMinutes = 360, onClose, onRefresh, onDayUse }: Props) {
   const [view, setView] = useState<View>('choose');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,7 +78,7 @@ export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour,
     : duration;
   const autoPrice = slotTotalPrice !== undefined
     ? Math.round(slotTotalPrice * 100) / 100
-    : Math.round(pricePerHour * (durationMinutes / 60) * 100) / 100;
+    : bookingPrice(pricePerHour, extraHourPrice, durationMinutes);
   const blockEndHour = existingSlotId && existingEndHour ? existingEndHour : addMinutesToHour(hour, blockDuration);
 
   useEffect(() => {
@@ -172,7 +174,7 @@ export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour,
             </span>
             {pricePerHour > 0 && (
               <span className="bg-white/20 rounded-lg px-3 py-1 text-sm font-semibold opacity-80">
-                R$ {pricePerHour}/h
+                {extraHourPrice == null ? `R$ ${pricePerHour}/h` : `1ª hora R$ ${pricePerHour} · adicional R$ ${extraHourPrice}`}
               </span>
             )}
           </div>

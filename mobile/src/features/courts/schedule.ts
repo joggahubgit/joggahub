@@ -7,7 +7,7 @@
  * Times are wall-clock "HH:MM" read straight from the stored text — never
  * converted through the device timezone (see wallClock.ts).
  */
-import { wallMs, wallNowMs, type BookingDuration } from '@/lib/shared';
+import { bookingPrice, openForWhole, wallMs, wallNowMs, type BookingDuration } from '@/lib/shared';
 
 export interface RawSlot {
   id: string;
@@ -15,6 +15,7 @@ export interface RawSlot {
   end_time: string | null;
   is_available: boolean;
   price_override: number | null;
+  extra_hour_price: number | null;
 }
 
 export interface SlotItem {
@@ -22,8 +23,9 @@ export interface SlotItem {
   time: string;
   /** Per duration. */
   endTime: Record<BookingDuration, string>;
+  /** Court price per duration; null = the club closes before the end. */
+  price: Record<BookingDuration, number | null>;
   available: Record<BookingDuration, boolean>;
-  pricePerHour: number;
   gameId: string | null;
 }
 
@@ -36,8 +38,6 @@ export const toHHMM = (mins: number) =>
 
 export function buildSlotGrid(opts: {
   slots: RawSlot[];
-  /** court_schedules.close_time for the day, if the club set opening hours */
-  closeTime: string | null;
   schedulePrice: number | null;
   fallbackPrice: number;
   gameBySlotId: Record<string, string>;
@@ -54,24 +54,26 @@ export function buildSlotGrid(opts: {
       return { start, end: s.end_time ? toMins(s.end_time.substring(11, 16)) : start + 30 };
     });
 
-  const closeMins = opts.closeTime ? toMins(opts.closeTime) : 24 * 60;
-
   return future
     .map(slot => {
       const time = slot.start_time.substring(11, 16);
       const start = toMins(time);
       const overlaps = (end: number) => booked.some(b => b.start < end && b.end > start);
       const sameTime = opts.slots.find(s => s.start_time.substring(11, 16) === time);
+      const pricePerHour = slot.price_override ?? opts.schedulePrice ?? opts.fallbackPrice;
+      const offer = (d: BookingDuration) =>
+        openForWhole(opts.slots, slot.start_time, d) ? bookingPrice(pricePerHour, slot.extra_hour_price, d) : null;
+      const price = { 60: offer(60), 90: offer(90), 120: offer(120) };
       return {
         id: slot.id,
         time,
         endTime: { 60: toHHMM(start + 60), 90: toHHMM(start + 90), 120: toHHMM(start + 120) },
+        price,
         available: {
-          60: !overlaps(start + 60),
-          90: !overlaps(start + 90),
-          120: start + 120 <= closeMins && !overlaps(start + 120),
+          60: price[60] != null && !overlaps(start + 60),
+          90: price[90] != null && !overlaps(start + 90),
+          120: price[120] != null && !overlaps(start + 120),
         },
-        pricePerHour: slot.price_override ?? opts.schedulePrice ?? opts.fallbackPrice,
         gameId: sameTime ? (opts.gameBySlotId[sameTime.id] ?? null) : null,
       };
     })

@@ -172,6 +172,10 @@ export default function CourtDetails() {
   const webUrl = `${getEnv().webUrl}/court-details/${id}`;
   const sportFor = (courtId: string) => venueCourts.find(c => c.id === courtId)?.sport ?? '';
 
+  const daySlots = Object.values(slotsByCourt).flat();
+  /** Start times to show: the ones that fit before closing, plus any with a game to open. */
+  const listed = (s: SlotItem) => s.price[duration] != null || !!s.gameId;
+
   // Same picker for private (Agendar) and open games (Jogos Abertos).
   const durationPicker = (
     <View className="flex-row items-center gap-2">
@@ -196,8 +200,8 @@ export default function CourtDetails() {
     </View>
   );
 
-  const totalAvailable = Object.values(slotsByCourt).flat().filter(s => s.available[duration] && !s.gameId).length;
-  const noSlots = Object.values(slotsByCourt).every(s => s.length === 0);
+  const totalAvailable = daySlots.filter(s => s.available[duration] && !s.gameId).length;
+  const noSlots = !daySlots.some(listed);
   const privateMin = selectedSlot ? getMinPlayersForSport(sportFor(selectedSlot.courtId)) : 0;
   const privateMax = selectedSlot ? getMaxPlayersForSport(sportFor(selectedSlot.courtId)) : 0;
   const openMin = selectedOpenSlot ? getMinPlayersForSport(sportFor(selectedOpenSlot.courtId)) : 0;
@@ -205,15 +209,15 @@ export default function CourtDetails() {
 
   const pickSlot = (slot: SlotItem, c: VenueCourt) => {
     if (slot.gameId) return router.push({ pathname: '/game/[id]', params: { id: slot.gameId } });
-    const available = slot.available[duration];
-    if (!available) return;
+    const price = slot.price[duration];
+    if (!slot.available[duration] || price == null) return;
     setSelectedSlot({
       slotId: slot.id,
       courtId: c.id,
       courtName: c.name,
       time: slot.time,
       endTime: slot.endTime[duration],
-      price: slot.pricePerHour * (duration / 60),
+      price,
     });
   };
 
@@ -412,7 +416,7 @@ export default function CourtDetails() {
                 <EmptyCard emoji="📅" title="Nenhum horário livre" lines={['Todos os horários estão ocupados neste dia.', 'Tente outra data.']} />
               ) : (
                 venueCourts.map(c => {
-                  const slots = (slotsByCourt[c.id] ?? []).filter(s => (availableOnly ? s.available[duration] : true));
+                  const slots = (slotsByCourt[c.id] ?? []).filter(s => (availableOnly ? s.available[duration] : listed(s)));
                   if (!slots.length) return null;
                   return (
                     <CourtBlock key={c.id} court={c}>
@@ -568,7 +572,7 @@ export default function CourtDetails() {
                 <EmptyCard emoji="😔" title="Nenhum horário disponível" lines={['Não há slots cadastrados para este dia.', 'Tente outra data.']} />
               ) : (
                 venueCourts.map(c => {
-                  const slots = slotsByCourt[c.id] ?? [];
+                  const slots = (slotsByCourt[c.id] ?? []).filter(listed);
                   if (!slots.length) return null;
                   return (
                     <CourtBlock key={c.id} court={c}>
@@ -579,6 +583,7 @@ export default function CourtDetails() {
                           const spotsLeft = game ? game.maxPlayers - game.currentPlayers : null;
                           const isFull = !!game && spotsLeft === 0;
                           const available = slot.available[duration];
+                          const price = slot.price[duration];
                           const box = isSelected
                             ? 'bg-gray-900 border-gray-900'
                             : game && !isFull
@@ -602,11 +607,11 @@ export default function CourtDetails() {
                               <Pressable
                                 onPress={() => {
                                   if (game && !isFull) router.push({ pathname: '/game/[id]', params: { id: game.id } });
-                                  else if (!game && available)
+                                  else if (!game && available && price != null)
                                     setSelectedOpenSlot(
                                       isSelected
                                         ? null
-                                        : { slotId: slot.id, courtId: c.id, courtName: c.name, time: slot.time, endTime: slot.endTime[duration], price: slot.pricePerHour * (duration / 60) },
+                                        : { slotId: slot.id, courtId: c.id, courtName: c.name, time: slot.time, endTime: slot.endTime[duration], price },
                                     );
                                 }}
                                 disabled={(!available && !game) || isFull}
@@ -673,7 +678,7 @@ export default function CourtDetails() {
                     <View className="gap-2">
                       <View className="flex-row justify-between">
                         <Text className="text-sm text-gray-600">Valor total da quadra</Text>
-                        <Text className="text-sm font-semibold text-gray-900">R$ {selectedOpenSlot.price}</Text>
+                        <Text className="text-sm font-semibold text-gray-900">{formatBRL(selectedOpenSlot.price)}</Text>
                       </View>
                       <View className="flex-row justify-between">
                         <Text className="text-sm text-gray-600">Dividido por {openMin} jogadores (mínimo)</Text>

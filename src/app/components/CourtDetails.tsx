@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import {
   ACTIVE_SPORTS, BOOKING_DURATIONS, BOOKING_DURATION_LABEL, getMinPlayersForSport, getMaxPlayersForSport, type BookingDuration, type GameType,
 } from '@/app/lib/gameConfig';
+import { bookingPrice, openForWhole } from '@/app/lib/courtPricing';
 import GameTypePicker from './GameTypePicker';
 import { CLASSES_ENABLED } from '@/app/lib/features';
 import CourtClassesTab from './classes/CourtClassesTab';
@@ -52,8 +53,9 @@ interface SlotItem {
   id: string;
   time: string;
   endTime: Record<BookingDuration, string>;    // per duration
+  /** Court price per duration; null = the club closes before the end. */
+  price: Record<BookingDuration, number | null>;
   available: Record<BookingDuration, boolean>;
-  pricePerHour: number;
   hasGame?: boolean;
   gameId?: string;
   isDynamic: boolean;
@@ -72,7 +74,6 @@ interface SelectedSlot {
   time: string;
   endTime: string;      // set based on chosen duration
   price: number;        // total for chosen duration
-  pricePerHour: number;
   isDynamic: boolean;
 }
 
@@ -112,9 +113,6 @@ const CourtDetails: React.FC = () => {
   // Selected slot (across all courts)
   const [selectedSlot, setSelectedSlot] = useState<SelectedSlot | null>(null);
   const [selectedDuration, setSelectedDuration] = useState<BookingDuration>(90);
-
-  // court_schedules: courtId → schedule for selected date's day_of_week
-  const [courtSchedules, setCourtSchedules] = useState<Record<string, CourtSchedule>>({});
 
   // Open-games tab state
   const [openGamesBySlot, setOpenGamesBySlot] = useState<Record<string, any>>({});
@@ -204,12 +202,11 @@ const CourtDetails: React.FC = () => {
 
     const scheduleMap: Record<string, CourtSchedule> = {};
     (scheduleRows ?? []).forEach(s => { scheduleMap[s.court_id] = s; });
-    setCourtSchedules(scheduleMap);
 
     // Fetch existing slots (created at booking time) — these are "occupied" blocks
     const { data: existingSlots } = await supabase
       .from('slots')
-      .select('id, court_id, start_time, end_time, is_available, price_override')
+      .select('id, court_id, start_time, end_time, is_available, price_override, extra_hour_price')
       .in('court_id', courts.map(c => c.id))
       .gte('start_time', `${date}T00:00:00`)
       .lte('start_time', `${date}T23:59:59`);
@@ -234,23 +231,16 @@ const CourtDetails: React.FC = () => {
 
       // Pre-created slots are always the source of truth.
       // Deleted slots don't appear; blocked slots are unavailable; empty = nothing to show.
-      byCourtId[c.id] = generateFromPreCreatedSlots(schedule ?? null, allCourtSlots, date, gameBySlotId, c.price_per_hour);
+      byCourtId[c.id] = generateFromPreCreatedSlots(schedule ?? null, allCourtSlots, gameBySlotId, c.price_per_hour);
     }
     setSlotsByCourt(byCourtId);
     setLoadingSlots(false);
   }
   fetchSlotsRef.current = fetchSlots;
 
-  function timeDiffMins(start: string, end: string): number {
-    const [sh, sm] = start.split(':').map(Number);
-    const [eh, em] = end.split(':').map(Number);
-    return (eh * 60 + em) - (sh * 60 + sm);
-  }
-
   function generateFromPreCreatedSlots(
     schedule: CourtSchedule | null,
     allSlots: any[],
-    date: string,
     gameBySlotId: Record<string, string>,
     fallbackPrice: number,
   ): SlotItem[] {
@@ -266,7 +256,6 @@ const CourtDetails: React.FC = () => {
           : timeToMins(s.start_time.substring(11, 16)) + 30,
       }));
 
-    const closeMins = schedule ? timeToMins(schedule.close_time) : 24 * 60;
 
     return futureSlots
       .map(slot => {
@@ -278,16 +267,21 @@ const CourtDetails: React.FC = () => {
         const hasGame = anySlotAtTime ? (anySlotAtTime.id in gameBySlotId) : false;
         const gameId = anySlotAtTime ? gameBySlotId[anySlotAtTime.id] : undefined;
 
+        const pricePerHour = slot.price_override ?? schedule?.price ?? fallbackPrice;
+        const offer = (d: BookingDuration) =>
+          openForWhole(allSlots, slot.start_time, d) ? bookingPrice(pricePerHour, slot.extra_hour_price, d) : null;
+        const price = { 60: offer(60), 90: offer(90), 120: offer(120) };
+
         return {
           id: slot.id,
           time,
           endTime: { 60: minsToHHMM(startMins + 60), 90: minsToHHMM(startMins + 90), 120: minsToHHMM(startMins + 120) },
+          price,
           available: {
-            60: !conflicts(startMins + 60),
-            90: !conflicts(startMins + 90),
-            120: startMins + 120 <= closeMins && !conflicts(startMins + 120),
+            60: price[60] != null && !conflicts(startMins + 60),
+            90: price[90] != null && !conflicts(startMins + 90),
+            120: price[120] != null && !conflicts(startMins + 120),
           },
-          pricePerHour: slot.price_override ?? schedule?.price ?? fallbackPrice,
           hasGame,
           gameId,
           isDynamic: false,
@@ -359,7 +353,8 @@ const CourtDetails: React.FC = () => {
     const isAvailable = slot.available[selectedDuration];
     if (!isAvailable || slot.hasGame) return;
     const endTime = slot.endTime[selectedDuration];
-    const price = slot.pricePerHour * (selectedDuration / 60);
+    const price = slot.price[selectedDuration];
+    if (price == null) return;
     setSelectedSlot({
       slotId: slot.isDynamic ? '' : slot.id,
       courtId,
@@ -367,7 +362,6 @@ const CourtDetails: React.FC = () => {
       time: slot.time,
       endTime,
       price,
-      pricePerHour: slot.pricePerHour,
       isDynamic: slot.isDynamic,
     });
     setTimeout(() => slotPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
@@ -396,6 +390,10 @@ const CourtDetails: React.FC = () => {
       },
     });
   }
+
+  const daySlots = Object.values(slotsByCourt).flat();
+  /** Start times to show: the ones that fit before closing, plus any with a game to open. */
+  const listed = (s: SlotItem) => s.price[selectedDuration] != null || !!s.hasGame;
 
   // Mesmo seletor na partida privada (Agendar) e na aberta (Jogos Abertos)
   const durationPicker = (
@@ -591,7 +589,7 @@ const CourtDetails: React.FC = () => {
               <div className="bg-white rounded-2xl shadow-sm p-10 text-center text-gray-400">
                 <p className="text-sm">Nenhuma quadra cadastrada neste clube.</p>
               </div>
-            ) : Object.values(slotsByCourt).every(s => s.length === 0) ? (
+            ) : !daySlots.some(listed) ? (
               <div className="bg-white rounded-2xl shadow-sm p-10 text-center space-y-2">
                 <p className="text-4xl">📅</p>
                 <p className="font-semibold text-gray-700">Nenhum horário disponível</p>
@@ -608,15 +606,12 @@ const CourtDetails: React.FC = () => {
               venueCourts.map(c => {
                 const allSlots = slotsByCourt[c.id] ?? [];
                 const slots = allSlots.filter(s =>
-                  showAvailableOnly ? s.available[selectedDuration] : true
+                  showAvailableOnly ? s.available[selectedDuration] : listed(s)
                 );
 
                 if (slots.length === 0) return null;
 
                 const sportLbl = c.sport_type ? sportLabel(c.sport_type) : '';
-                const schedule = courtSchedules[c.id];
-                const basePrice = schedule?.price ?? c.price_per_hour;
-                const slotPrice = basePrice * (selectedDuration / 60);
 
                 return (
                   <div key={c.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
@@ -819,7 +814,7 @@ const CourtDetails: React.FC = () => {
               <div className="bg-white rounded-2xl shadow-sm p-10 text-center text-gray-400">
                 <p className="text-sm">Nenhuma quadra cadastrada neste clube.</p>
               </div>
-            ) : Object.values(slotsByCourt).every(s => s.length === 0) ? (
+            ) : !daySlots.some(listed) ? (
               <div className="bg-white rounded-2xl shadow-sm p-10 text-center space-y-2">
                 <p className="text-4xl">😔</p>
                 <p className="font-semibold text-gray-700">Nenhum horário disponível</p>
@@ -827,10 +822,8 @@ const CourtDetails: React.FC = () => {
               </div>
             ) : (
               venueCourts.map(c => {
-                const slots = slotsByCourt[c.id] ?? [];
+                const slots = (slotsByCourt[c.id] ?? []).filter(s => listed(s) || openGamesBySlot[s.id]);
                 if (slots.length === 0) return null;
-                const schedule = courtSchedules[c.id];
-                const basePrice = schedule?.price ?? c.price_per_hour;
                 return (
                   <div key={c.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
                     <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
@@ -847,7 +840,7 @@ const CourtDetails: React.FC = () => {
                           const spotsLeft = game ? game.max_players - game.current_players : null;
                           const isFull = game && spotsLeft === 0;
                           const slotAvailable = slot.available[selectedDuration];
-                          const slotPrice = slot.pricePerHour * (selectedDuration / 60);
+                          const slotPrice = slot.price[selectedDuration];
 
                           return (
                             <button
@@ -855,7 +848,7 @@ const CourtDetails: React.FC = () => {
                               onClick={() => {
                                 if (game && !isFull) {
                                   navigate(`/game-details/${game.id}`);
-                                } else if (!game && slotAvailable) {
+                                } else if (!game && slotAvailable && slotPrice != null) {
                                   setSelectedOpenSlot(isSelected ? null : {
                                     slotId: slot.isDynamic ? '' : slot.id,
                                     courtId: c.id,
@@ -863,7 +856,6 @@ const CourtDetails: React.FC = () => {
                                     time: slot.time,
                                     endTime: slot.endTime[selectedDuration],
                                     price: slotPrice,
-                                    pricePerHour: slot.pricePerHour,
                                     isDynamic: slot.isDynamic,
                                   });
                                 }
@@ -933,7 +925,7 @@ const CourtDetails: React.FC = () => {
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between text-gray-600">
                       <span>Valor total da quadra</span>
-                      <span className="font-semibold text-gray-900">R$ {selectedOpenSlot.price}</span>
+                      <span className="font-semibold text-gray-900">{formatBRL(selectedOpenSlot.price)}</span>
                     </div>
                     <div className="flex justify-between text-gray-600">
                       <span>Dividido por {openMinPlayers} jogadores (mínimo)</span>

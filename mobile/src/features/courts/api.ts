@@ -153,7 +153,7 @@ export async function fetchSlotGrid(courts: VenueCourt[], date: string): Promise
     supabase.from('court_schedules').select('court_id, open_time, close_time, price').in('court_id', ids).eq('day_of_week', dayOfWeek),
     supabase
       .from('slots')
-      .select('id, court_id, start_time, end_time, is_available, price_override')
+      .select('id, court_id, start_time, end_time, is_available, price_override, extra_hour_price')
       .in('court_id', ids)
       .gte('start_time', `${date}T00:00:00`)
       .lte('start_time', `${date}T23:59:59`),
@@ -182,7 +182,6 @@ export async function fetchSlotGrid(courts: VenueCourt[], date: string): Promise
         c.id,
         buildSlotGrid({
           slots: (slots.data ?? []).filter(s => s.court_id === c.id) as RawSlot[],
-          closeTime: schedule?.close_time ?? null,
           schedulePrice: schedule?.price ?? null,
           fallbackPrice: c.pricePerHour,
           gameBySlotId,

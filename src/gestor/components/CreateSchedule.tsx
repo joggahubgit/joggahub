@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { X, Trash2, CheckCircle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
+import { bookingPrice } from '@/app/lib/courtPricing';
+import { BOOKING_DURATIONS, BOOKING_DURATION_LABEL } from '@/app/lib/gameConfig';
 import { brNow } from '@/app/lib/wallClock';
 import { classSlotIds } from './classSlots';
 import { CHUNK, fetchByIds, fetchPaged } from './pagedQueries';
@@ -28,7 +30,8 @@ const BAND_COLORS = ['bg-purple-500', 'bg-blue-500', 'bg-emerald-500', 'bg-orang
 const TIMELINE_START = 360;  // 06:00 in minutes
 const TIMELINE_RANGE = 1020; // 06:00–23:00
 
-interface Band   { id: number; start: string; end: string; price: number; }
+/** price = 1ª hora; extra = cada hora depois dela (null = mesmo preço). */
+interface Band   { id: number; start: string; end: string; price: number; extra?: number | null; }
 interface Court  { id: string; name: string; }
 interface Props  {
   venueId: string;
@@ -107,10 +110,10 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
 
   function addBand() {
     const last = bands[bands.length - 1];
-    setBands(prev => [...prev, { id: uid(), start: last?.end ?? '08:00', end: '22:00', price: last?.price ?? 150 }]);
+    setBands(prev => [...prev, { id: uid(), start: last?.end ?? '08:00', end: '22:00', price: last?.price ?? 150, extra: last?.extra }]);
   }
 
-  function updateBand(id: number, field: keyof Omit<Band,'id'>, value: string | number) {
+  function updateBand(id: number, field: keyof Omit<Band,'id'>, value: string | number | null) {
     setBands(prev => prev.map(b => b.id === id ? { ...b, [field]: value } : b));
   }
 
@@ -122,7 +125,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
   const bandErrors: Record<number, string> = {};
   for (const b of bands) {
     if (b.end <= b.start) bandErrors[b.id] = 'Fim deve ser após o início';
-    else if (b.price < 1) bandErrors[b.id] = 'Preço mínimo R$1';
+    else if (b.price < 1 || (b.extra != null && b.extra < 1)) bandErrors[b.id] = 'Preço mínimo R$1';
   }
   const hasErrors   = Object.keys(bandErrors).length > 0;
   const numDays     = countDays(startDate, endDate, days);
@@ -145,6 +148,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
         end_time: string;
         is_available: boolean;
         price_override: number;
+        extra_hour_price: number | null;
       }[] = [];
 
       const d = new Date(rangeStart);
@@ -171,6 +175,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
                 end_time:   `${dateStr}T${hE}:${mE}:00`,
                 is_available: true,
                 price_override: band.price,
+                extra_hour_price: band.extra ?? null,
               });
               slotMins = nextMins;
             }
@@ -335,16 +340,17 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
 
               {/* Band table */}
               <div className="border border-gray-200 rounded-xl overflow-hidden">
-                <div className="grid grid-cols-[1fr_1fr_80px_40px] gap-2 bg-gray-50 border-b border-gray-200 px-3 py-2">
+                <div className="grid grid-cols-[1fr_1fr_72px_72px_28px] gap-2 bg-gray-50 border-b border-gray-200 px-3 py-2">
                   <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Início</span>
                   <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Fim</span>
-                  <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">R$/hora</span>
+                  <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">1ª hora</span>
+                  <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Adicional</span>
                   <span />
                 </div>
 
                 {bands.map((b, idx) => (
                   <div key={b.id} className={`border-b border-gray-100 last:border-0 ${idx % 2 === 1 ? 'bg-gray-50/40' : 'bg-white'} ${bandErrors[b.id] ? '!bg-red-50' : ''}`}>
-                    <div className="grid grid-cols-[1fr_1fr_80px_40px] gap-2 items-center px-3 py-2">
+                    <div className="grid grid-cols-[1fr_1fr_72px_72px_28px] gap-2 items-center px-3 py-2">
                       <div className="flex items-center gap-1.5">
                         <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${BAND_COLORS[idx % BAND_COLORS.length]}`} />
                         <select value={b.start} onChange={e => updateBand(b.id, 'start', e.target.value)}
@@ -361,11 +367,21 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
                         className={`border rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 w-full
                           [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none
                           ${bandErrors[b.id] ? 'border-red-400' : 'border-gray-200'}`} />
+                      <input type="number" value={b.extra ?? ''} min={1} step={10} placeholder={String(b.price || '')} aria-label="Hora adicional"
+                        onChange={e => updateBand(b.id, 'extra', e.target.value === '' ? null : Number(e.target.value))}
+                        className={`border rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 w-full
+                          [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none
+                          ${bandErrors[b.id] ? 'border-red-400' : 'border-gray-200'}`} />
                       <button onClick={() => removeBand(b.id)} disabled={bands.length === 1}
                         className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                    {!bandErrors[b.id] && (
+                      <p className="px-3 pb-2 text-xs text-gray-500">
+                        Jogador paga: {BOOKING_DURATIONS.map(d => `${BOOKING_DURATION_LABEL[d]} ${bookingPrice(b.price, b.extra, d).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`).join(' · ')}
+                      </p>
+                    )}
                     {bandErrors[b.id] && <p className="px-3 pb-2 text-xs text-red-600">{bandErrors[b.id]}</p>}
                   </div>
                 ))}
@@ -412,7 +428,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
                         <div className="flex items-center gap-1.5">
                           <div className={`w-2 h-2 rounded-full ${BAND_COLORS[i % BAND_COLORS.length]}`} />
                           <span className="text-gray-600">{b.start}–{b.end}</span>
-                          <span className="text-gray-400">· R${b.price}/h</span>
+                          <span className="text-gray-400">· R${b.price}{b.extra != null && b.extra !== b.price ? ` + R$${b.extra} adicional` : '/h'}</span>
                         </div>
                         <span className="text-gray-500">
                           {s} slots × {numDays} dias = <strong className="text-gray-700">{s * numDays}</strong>

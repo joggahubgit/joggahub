@@ -11,3 +11,4 @@ export * from '../../../src/app/lib/citySearch';
 export * from '../../../src/app/lib/futevoleiQuiz';
 export * from '../../../src/app/lib/classSchedule';
 export * from '../../../src/app/lib/emailHtml';
+export * from '../../../src/app/lib/courtPricing';
