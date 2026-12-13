@@ -13,7 +13,7 @@
 
 import Stripe from 'https://esm.sh/stripe@14.21.0';
 import {
-  METADATA_VERSION, UserError, playerRule, wallAddMinutes, wallStart,
+  METADATA_VERSION, UserError, gameTypeOf, playerRule, wallAddMinutes, wallStart,
 } from './checkout.ts';
 import { attachHold, targetAlive } from './scheduled.ts';
 import { hasTeams } from './setRules.ts';
@@ -326,7 +326,7 @@ async function fulfillPrivateGame(db: Db, session: Stripe.Checkout.Session, md: 
     sport_type: sport,
     is_open: false,
     status: 'confirmed_booking',
-    game_type: 'casual',
+    game_type: gameTypeOf(md.gameType),
     stripe_session_id: session.id,
     organizer_payment_intent_id: orgPiId,
   }).select('id').single();
@@ -375,7 +375,7 @@ async function fulfillOrganizer(db: Db, session: Stripe.Checkout.Session, md: Md
     court_price: Number(md.courtPrice),
     sport_type: sport,
     is_open: true,
-    game_type: 'casual',
+    game_type: gameTypeOf(md.gameType),
     status: 'scheduled',
     stripe_session_id: session.id,
     organizer_payment_intent_id: orgPiId,

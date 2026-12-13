@@ -38,7 +38,15 @@ export const SPORT_LABELS: Record<string, string> = {
 export const serviceFeeFor = (base: number) => round2(base * 0.08 + 2.5);
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export const durationOrNull = (v: unknown) => ([90, 120].includes(Number(v)) ? Number(v) : null);
+/** Same list as BOOKING_DURATIONS in src/app/lib/gameConfig.ts. */
+export const durationOrNull = (v: unknown) => ([60, 90, 120].includes(Number(v)) ? Number(v) : null);
+
+/**
+ * Only 'competitive' games move ratings and rankings; 'casual' is the friendly one.
+ * Anything else (older app/site versions, payments started before this existed)
+ * counts, as every game did before the choice was introduced.
+ */
+export const gameTypeOf = (v: unknown): 'competitive' | 'casual' => (v === 'casual' ? 'casual' : 'competitive');
 
 // ── Wall-clock helpers ───────────────────────────────────────────────────────
 // Slot times are stored as wall-clock values in a timestamptz column (see

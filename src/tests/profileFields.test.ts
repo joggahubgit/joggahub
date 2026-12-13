@@ -3,12 +3,12 @@ import { profileCompleteness, FOOT_OPTIONS } from '../app/lib/profileFields';
 
 const full = {
   name: 'Aron', avatar_url: 'https://x/a.png', location: 'São Paulo, SP',
-  preferred_position: 'right', dominant_foot: 'left',
+  preferred_position: 'right',
   availability: { days: ['mon'], periods: ['evening'] },
 };
 
 describe('profileCompleteness', () => {
-  it('is complete when every required field is filled (bio optional)', () => {
+  it('is complete when every required field is filled (bio and foot optional)', () => {
     const c = profileCompleteness(full);
     expect(c.complete).toBe(true);
     expect(c.pct).toBe(100);
@@ -19,13 +19,13 @@ describe('profileCompleteness', () => {
     expect(c.complete).toBe(false);
     expect(c.missing.map(m => m.key)).toEqual(['avatar', 'availability']);
     expect(c.missing.map(m => m.section)).toEqual(['identidade', 'disponibilidade']);
-    expect(c.pct).toBe(67);
+    expect(c.pct).toBe(60);
   });
 
   it('handles a fresh profile', () => {
-    const c = profileCompleteness({ name: 'AronTeste', avatar_url: null, location: null, preferred_position: null, dominant_foot: null, availability: null });
+    const c = profileCompleteness({ name: 'AronTeste', avatar_url: null, location: null, preferred_position: null, availability: null });
     expect(c.done).toBe(1);
-    expect(c.missing).toHaveLength(5);
+    expect(c.missing).toHaveLength(4);
   });
 });
 

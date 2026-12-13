@@ -120,6 +120,19 @@ export function quizRating(answers: (number | null)[]): { points: number; rating
   return { points, rating };
 }
 
+/** Matches the K factor in submit-game-result / process-game-transitions: 0.8 below 5 matches, 0.5 below 15, then 0.25. */
+export const LEVEL_SPEED_HINT =
+  'Ele se ajusta sozinho conforme você joga partidas competitivas: muda mais nas 5 primeiras e se estabiliza depois da 15ª.';
+
+/**
+ * Onboarding with more than one sport: once the current quiz is answered, the
+ * next sport still unanswered (null = nothing left, or current not finished).
+ */
+export function nextQuizSport(sports: string[], current: string, answers: Record<string, (number | null)[]>): string | null {
+  if (!quizRating(answers[current] ?? [])) return null;
+  return sports.find(s => s !== current && !quizRating(answers[s] ?? [])) ?? null;
+}
+
 /** Category for any rating on the 0.5–7.0 scale (Playtomic-style bands). */
 export function levelCategory(rating: number): string {
   if (rating < 1.5) return 'Iniciação';

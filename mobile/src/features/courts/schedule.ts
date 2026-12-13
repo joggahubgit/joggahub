@@ -7,7 +7,7 @@
  * Times are wall-clock "HH:MM" read straight from the stored text — never
  * converted through the device timezone (see wallClock.ts).
  */
-import { wallMs, wallNowMs } from '@/lib/shared';
+import { wallMs, wallNowMs, type BookingDuration } from '@/lib/shared';
 
 export interface RawSlot {
   id: string;
@@ -20,16 +20,12 @@ export interface RawSlot {
 export interface SlotItem {
   id: string;
   time: string;
-  endTime90: string;
-  endTime120: string;
-  available90: boolean;
-  available120: boolean;
+  /** Per duration. */
+  endTime: Record<BookingDuration, string>;
+  available: Record<BookingDuration, boolean>;
   pricePerHour: number;
   gameId: string | null;
 }
-
-export const DURATIONS = [90, 120] as const;
-export type Duration = (typeof DURATIONS)[number];
 
 export const toMins = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
@@ -69,10 +65,12 @@ export function buildSlotGrid(opts: {
       return {
         id: slot.id,
         time,
-        endTime90: toHHMM(start + 90),
-        endTime120: toHHMM(start + 120),
-        available90: !overlaps(start + 90),
-        available120: start + 120 <= closeMins && !overlaps(start + 120),
+        endTime: { 60: toHHMM(start + 60), 90: toHHMM(start + 90), 120: toHHMM(start + 120) },
+        available: {
+          60: !overlaps(start + 60),
+          90: !overlaps(start + 90),
+          120: start + 120 <= closeMins && !overlaps(start + 120),
+        },
         pricePerHour: slot.price_override ?? opts.schedulePrice ?? opts.fallbackPrice,
         gameId: sameTime ? (opts.gameBySlotId[sameTime.id] ?? null) : null,
       };

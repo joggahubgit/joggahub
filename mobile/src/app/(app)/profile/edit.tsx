@@ -242,8 +242,8 @@ function GameSection({ profile, save, highlight, onLayoutY }: SectionProps) {
       title="Como você joga"
       highlight={highlight}
       dirty={dirty}
-      canSave={!!position && !!foot}
-      onSave={() => save({ preferred_position: position, dominant_foot: foot as Profile['dominant_foot'] })}
+      canSave={!!position}
+      onSave={() => save({ preferred_position: position, dominant_foot: (foot || null) as Profile['dominant_foot'] })}
       onLayoutY={onLayoutY}
     >
       <Text className="text-xs font-semibold text-gray-500 mb-2">Posição</Text>
@@ -255,7 +255,7 @@ function GameSection({ profile, save, highlight, onLayoutY }: SectionProps) {
           </OptionButton>
         ))}
       </View>
-      <Text className="text-xs font-semibold text-gray-500 mt-4 mb-2">Pé dominante</Text>
+      <Text className="text-xs font-semibold text-gray-500 mt-4 mb-2">Pé dominante (futevôlei, opcional)</Text>
       <View className="flex-row gap-2">
         {FOOT_OPTIONS.map(f => (
           <OptionButton key={f.value} selected={foot === f.value} onPress={() => setFoot(f.value)} className="items-center gap-1 p-3">

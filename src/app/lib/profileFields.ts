@@ -46,18 +46,16 @@ interface CompletenessInput {
   avatar_url: string | null;
   location: string | null;
   preferred_position: string | null;
-  dominant_foot: string | null;
   availability: { days?: string[]; periods?: string[] } | null;
 }
 
-/** What makes a profile "complete". Bio is optional and doesn't count. */
+/** What makes a profile "complete". Bio and dominant foot (only matters in futevôlei) are optional and don't count. */
 export function profileCompleteness(p: CompletenessInput | null | undefined) {
   const items: { key: string; label: string; section: ProfileSection; done: boolean }[] = [
     { key: 'avatar', label: 'Foto', section: 'identidade', done: !!p?.avatar_url },
     { key: 'name', label: 'Nome', section: 'identidade', done: !!p?.name?.trim() },
     { key: 'location', label: 'Cidade', section: 'cidade', done: !!p?.location?.trim() },
     { key: 'position', label: 'Posição', section: 'jogo', done: !!p?.preferred_position },
-    { key: 'foot', label: 'Pé dominante', section: 'jogo', done: !!p?.dominant_foot },
     {
       key: 'availability', label: 'Dias e horários', section: 'disponibilidade',
       done: (p?.availability?.days?.length ?? 0) > 0 && (p?.availability?.periods?.length ?? 0) > 0,

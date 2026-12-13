@@ -3,7 +3,10 @@ import { wallMs, wallNowMs } from '@/app/lib/wallClock';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Star, Clock, Users, Share2, Heart, Phone, Mail, ChevronLeft, ChevronRight, GraduationCap, Loader2, Plus, Minus, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { ACTIVE_SPORTS, getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
+import {
+  ACTIVE_SPORTS, BOOKING_DURATIONS, BOOKING_DURATION_LABEL, getMinPlayersForSport, getMaxPlayersForSport, type BookingDuration, type GameType,
+} from '@/app/lib/gameConfig';
+import GameTypePicker from './GameTypePicker';
 import { CLASSES_ENABLED } from '@/app/lib/features';
 import CourtClassesTab from './classes/CourtClassesTab';
 import { CourtDayUses } from './dayuse/dayUse';
@@ -48,10 +51,8 @@ function buildWeekDays() {
 interface SlotItem {
   id: string;
   time: string;
-  endTime90: string;  // end time for 90min
-  endTime120: string; // end time for 120min
-  available90: boolean;
-  available120: boolean;
+  endTime: Record<BookingDuration, string>;    // per duration
+  available: Record<BookingDuration, boolean>;
   pricePerHour: number;
   hasGame?: boolean;
   gameId?: string;
@@ -110,7 +111,7 @@ const CourtDetails: React.FC = () => {
 
   // Selected slot (across all courts)
   const [selectedSlot, setSelectedSlot] = useState<SelectedSlot | null>(null);
-  const [selectedDuration, setSelectedDuration] = useState<90 | 120>(90);
+  const [selectedDuration, setSelectedDuration] = useState<BookingDuration>(90);
 
   // court_schedules: courtId → schedule for selected date's day_of_week
   const [courtSchedules, setCourtSchedules] = useState<Record<string, CourtSchedule>>({});
@@ -121,6 +122,9 @@ const CourtDetails: React.FC = () => {
 
   // Private game booking state
   const [privatePayMode, setPrivatePayMode] = useState<'full' | 'split'>('full');
+
+  // Competitive or friendly: the player must pick, so it starts empty
+  const [gameType, setGameType] = useState<GameType | null>(null);
 
   function sportForCourt(courtId: string) {
     return venueCourts.find(c => c.id === courtId)?.sport_type ?? '';
@@ -243,76 +247,6 @@ const CourtDetails: React.FC = () => {
     return (eh * 60 + em) - (sh * 60 + sm);
   }
 
-  function generateDynamicSlots(
-    schedule: CourtSchedule,
-    bookedSlots: any[],
-    date: string,
-    gameBySlotId: Record<string, string>,
-    fallbackPrice: number,
-  ): SlotItem[] {
-    const [oh, om] = schedule.open_time.split(':').map(Number);
-    const [ch, cm] = schedule.close_time.split(':').map(Number);
-    const openMins = oh * 60 + om;
-    const closeMins = ch * 60 + cm;
-    const schedulePrice = schedule.price || fallbackPrice;
-
-    // Build booked intervals from existing slots (unavailable = blocked/booked)
-    const bookedIntervals = bookedSlots
-      .filter(s => !s.is_available)
-      .map(s => {
-        const startMins = timeToMins(s.start_time.substring(11, 16));
-        const endMins = s.end_time
-          ? timeToMins(s.end_time.substring(11, 16))
-          : startMins + 90;
-        return { startMins, endMins, slotId: s.id };
-      });
-
-    // Index available batch-created slots by their start time for quick lookup
-    const availableSlotByTime: Record<string, any> = {};
-    bookedSlots
-      .filter(s => s.is_available)
-      .forEach(s => {
-        const t = s.start_time.substring(11, 16);
-        availableSlotByTime[t] = s;
-      });
-
-    const result: SlotItem[] = [];
-    let t = openMins;
-    while (t < closeMins - 89) { // last start must leave at least 90min
-      const time = minsToHHMM(t);
-      const end90 = t + 90;
-      const end120 = t + 120;
-
-      const conflicts90 = bookedIntervals.some(b => b.startMins < end90 && b.endMins > t);
-      const conflicts120 = bookedIntervals.some(b => b.startMins < end120 && b.endMins > t);
-
-      // Find if this time has a game (from any slot — available or not)
-      const matchedSlot = bookedSlots.find(s => s.start_time.substring(11, 16) === time);
-      const hasGame = matchedSlot ? (matchedSlot.id in gameBySlotId) : false;
-      const gameId = matchedSlot ? gameBySlotId[matchedSlot.id] : undefined;
-
-      // Use price_override from batch slot if present, otherwise fall back to schedule price
-      const batchSlot = availableSlotByTime[time];
-      const pricePerHour = batchSlot?.price_override ?? schedulePrice;
-
-      result.push({
-        id: `dyn_${date}_${time}`,
-        time,
-        endTime90: minsToHHMM(end90),
-        endTime120: minsToHHMM(end120),
-        available90: !conflicts90,
-        available120: end120 <= closeMins && !conflicts120,
-        pricePerHour,
-        hasGame,
-        gameId,
-        isDynamic: true,
-      });
-
-      t += 30;
-    }
-    return result;
-  }
-
   function generateFromPreCreatedSlots(
     schedule: CourtSchedule | null,
     allSlots: any[],
@@ -338,11 +272,7 @@ const CourtDetails: React.FC = () => {
       .map(slot => {
         const time = slot.start_time.substring(11, 16);
         const startMins = timeToMins(time);
-        const end90 = startMins + 90;
-        const end120 = startMins + 120;
-
-        const conflicts90 = bookedIntervals.some(b => b.startMins < end90 && b.endMins > startMins);
-        const conflicts120 = bookedIntervals.some(b => b.startMins < end120 && b.endMins > startMins);
+        const conflicts = (end: number) => bookedIntervals.some(b => b.startMins < end && b.endMins > startMins);
 
         const anySlotAtTime = allSlots.find(s => s.start_time.substring(11, 16) === time);
         const hasGame = anySlotAtTime ? (anySlotAtTime.id in gameBySlotId) : false;
@@ -351,10 +281,12 @@ const CourtDetails: React.FC = () => {
         return {
           id: slot.id,
           time,
-          endTime90: minsToHHMM(end90),
-          endTime120: minsToHHMM(end120),
-          available90: !conflicts90,
-          available120: end120 <= closeMins && !conflicts120,
+          endTime: { 60: minsToHHMM(startMins + 60), 90: minsToHHMM(startMins + 90), 120: minsToHHMM(startMins + 120) },
+          available: {
+            60: !conflicts(startMins + 60),
+            90: !conflicts(startMins + 90),
+            120: startMins + 120 <= closeMins && !conflicts(startMins + 120),
+          },
           pricePerHour: slot.price_override ?? schedule?.price ?? fallbackPrice,
           hasGame,
           gameId,
@@ -424,9 +356,9 @@ const CourtDetails: React.FC = () => {
 
   // ── Slot selection ────────────────────────────────────────
   function handleSlotSelect(slot: SlotItem, courtId: string, courtName: string) {
-    const isAvailable = selectedDuration === 90 ? slot.available90 : slot.available120;
+    const isAvailable = slot.available[selectedDuration];
     if (!isAvailable || slot.hasGame) return;
-    const endTime = selectedDuration === 90 ? slot.endTime90 : slot.endTime120;
+    const endTime = slot.endTime[selectedDuration];
     const price = slot.pricePerHour * (selectedDuration / 60);
     setSelectedSlot({
       slotId: slot.isDynamic ? '' : slot.id,
@@ -442,7 +374,7 @@ const CourtDetails: React.FC = () => {
   }
 
   function handleCreateOpenGame() {
-    if (!selectedOpenSlot) return;
+    if (!selectedOpenSlot || !gameType) return;
     const courtSport = sportForCourt(selectedOpenSlot.courtId);
     const openMinPlayers = getMinPlayersForSport(courtSport);
     const pricePerPlayer = selectedOpenSlot.price / openMinPlayers;
@@ -460,11 +392,30 @@ const CourtDetails: React.FC = () => {
         maxPlayers: getMaxPlayersForSport(courtSport),
         minPlayers: openMinPlayers,
         pricePerPlayer,
+        gameType,
       },
     });
   }
 
-  const totalAvailable = Object.values(slotsByCourt).flat().filter(s => s.available90 && !s.hasGame).length;
+  // Mesmo seletor na partida privada (Agendar) e na aberta (Jogos Abertos)
+  const durationPicker = (
+    <div className="flex items-center gap-2">
+      <span className="text-sm text-gray-600 font-medium">Duração:</span>
+      <div className="flex bg-gray-100 rounded-lg p-0.5">
+        {BOOKING_DURATIONS.map(d => (
+          <button
+            key={d}
+            onClick={() => { setSelectedDuration(d); setSelectedSlot(null); setSelectedOpenSlot(null); }}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${selectedDuration === d ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}
+          >
+            {BOOKING_DURATION_LABEL[d]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const totalAvailable = Object.values(slotsByCourt).flat().filter(s => s.available[selectedDuration] && !s.hasGame).length;
   const openMinPlayers = selectedOpenSlot ? getMinPlayersForSport(sportForCourt(selectedOpenSlot.courtId)) : 0;
   const openMaxPlayers = selectedOpenSlot ? getMaxPlayersForSport(sportForCourt(selectedOpenSlot.courtId)) : 0;
   const privateMinPlayers = selectedSlot ? getMinPlayersForSport(sportForCourt(selectedSlot.courtId)) : 0;
@@ -620,20 +571,7 @@ const CourtDetails: React.FC = () => {
             {/* Duration + toggle row */}
             <div className="flex items-center justify-between px-1 gap-3">
               {/* Duration picker */}
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-600 font-medium">Duração:</span>
-                <div className="flex bg-gray-100 rounded-lg p-0.5">
-                  {([90, 120] as const).map(d => (
-                    <button
-                      key={d}
-                      onClick={() => { setSelectedDuration(d); setSelectedSlot(null); }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${selectedDuration === d ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}
-                    >
-                      {d === 90 ? '1h30' : '2h'}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {durationPicker}
               {/* Available only toggle */}
               <div className="flex items-center gap-2">
                 <span className="text-xs text-gray-500">Só livres</span>
@@ -670,7 +608,7 @@ const CourtDetails: React.FC = () => {
               venueCourts.map(c => {
                 const allSlots = slotsByCourt[c.id] ?? [];
                 const slots = allSlots.filter(s =>
-                  showAvailableOnly ? (selectedDuration === 90 ? s.available90 : s.available120) : true
+                  showAvailableOnly ? s.available[selectedDuration] : true
                 );
 
                 if (slots.length === 0) return null;
@@ -702,7 +640,7 @@ const CourtDetails: React.FC = () => {
                         <div className="grid grid-cols-4 gap-2">
                           {slots.map(slot => {
                             const isSelected = selectedSlot?.time === slot.time && selectedSlot?.courtId === c.id;
-                            const isAvailable = selectedDuration === 90 ? slot.available90 : slot.available120;
+                            const isAvailable = slot.available[selectedDuration];
                             return (
                               <button
                                 key={slot.id}
@@ -749,15 +687,17 @@ const CourtDetails: React.FC = () => {
                     </div>
                     <p className="text-xl font-bold text-gray-900">
                       {selectedSlot.time} – {selectedSlot.endTime}
-                      <span className="text-sm font-normal text-gray-400 ml-2">{selectedDuration === 90 ? '1h30' : '2h'}</span>
+                      <span className="text-sm font-normal text-gray-400 ml-2">{BOOKING_DURATION_LABEL[selectedDuration]}</span>
                     </p>
                     <p className="text-sm text-gray-500">{selectedSlot.courtName}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-2xl font-bold text-gray-900">{formatBRL(selectedSlot.price)}</p>
-                    <p className="text-xs text-gray-400">quadra · {selectedDuration === 90 ? '1h30' : '2h'}</p>
+                    <p className="text-xs text-gray-400">quadra · {BOOKING_DURATION_LABEL[selectedDuration]}</p>
                   </div>
                 </div>
+
+                <GameTypePicker value={gameType} onChange={setGameType} />
 
                 {/* Payment mode */}
                 <div>
@@ -813,6 +753,7 @@ const CourtDetails: React.FC = () => {
                     Cancelar
                   </button>
                   <button
+                    disabled={!gameType}
                     onClick={() => navigate('/private-game-review', {
                       state: {
                         slotId: selectedSlot.slotId,
@@ -828,13 +769,14 @@ const CourtDetails: React.FC = () => {
                         date: selectedDate,
                         maxPlayers: maxPlayersForCourt(selectedSlot.courtId),
                         payMode: privatePayMode,
+                        gameType,
                         courtSport: sportForCourt(selectedSlot.courtId),
                         isDynamic: selectedSlot.isDynamic,
                       },
                     })}
-                    className="flex-1 bg-violet-600 text-white py-3 rounded-xl font-bold text-base hover:bg-violet-700 transition-colors"
+                    className="flex-1 bg-violet-600 text-white py-3 rounded-xl font-bold text-base hover:bg-violet-700 transition-colors disabled:bg-gray-200 disabled:text-gray-500"
                   >
-                    Ver revisão →
+                    {gameType ? 'Ver revisão →' : 'Escolha o tipo'}
                   </button>
                 </div>
               </div>
@@ -867,6 +809,8 @@ const CourtDetails: React.FC = () => {
 
             {/* Partida aberta · Day use do clube neste dia */}
             {CLASSES_ENABLED && <CourtDayUses courtIds={venueCourts.map(c => c.id)} date={selectedDate} />}
+
+            <div className="px-1">{durationPicker}</div>
 
             {/* Slot grid per court */}
             {loadingSlots ? (
@@ -902,8 +846,8 @@ const CourtDetails: React.FC = () => {
                           const isSelected = selectedOpenSlot?.slotId === slot.id;
                           const spotsLeft = game ? game.max_players - game.current_players : null;
                           const isFull = game && spotsLeft === 0;
-                          const slotAvailable = slot.available90;
-                          const slotPrice = slot.pricePerHour * (90 / 60);
+                          const slotAvailable = slot.available[selectedDuration];
+                          const slotPrice = slot.pricePerHour * (selectedDuration / 60);
 
                           return (
                             <button
@@ -917,7 +861,7 @@ const CourtDetails: React.FC = () => {
                                     courtId: c.id,
                                     courtName: c.name,
                                     time: slot.time,
-                                    endTime: slot.endTime90,
+                                    endTime: slot.endTime[selectedDuration],
                                     price: slotPrice,
                                     pricePerHour: slot.pricePerHour,
                                     isDynamic: slot.isDynamic,
@@ -969,7 +913,10 @@ const CourtDetails: React.FC = () => {
                   <p className="text-xs font-semibold uppercase tracking-widest opacity-60 mb-1">Nova partida aberta</p>
                   <div className="flex items-end justify-between">
                     <div>
-                      <p className="text-2xl font-bold">{selectedOpenSlot.time}</p>
+                      <p className="text-2xl font-bold">
+                        {selectedOpenSlot.time} – {selectedOpenSlot.endTime}
+                        <span className="text-sm font-normal opacity-70 ml-2">{BOOKING_DURATION_LABEL[selectedDuration]}</span>
+                      </p>
                       <p className="text-sm opacity-70 mt-0.5">{selectedOpenSlot.courtName} · {new Date(selectedDate).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}</p>
                     </div>
                     <div className="text-right">
@@ -980,6 +927,8 @@ const CourtDetails: React.FC = () => {
                 </div>
 
                 <div className="p-5 space-y-5">
+                  <GameTypePicker value={gameType} onChange={setGameType} />
+
                   {/* Summary */}
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between text-gray-600">
@@ -1015,9 +964,10 @@ const CourtDetails: React.FC = () => {
                     </button>
                     <button
                       onClick={handleCreateOpenGame}
-                      className="flex-1 bg-gray-900 text-white py-3 rounded-xl font-bold text-sm hover:bg-gray-800 transition-colors flex items-center justify-center gap-2"
+                      disabled={!gameType}
+                      className="flex-1 bg-gray-900 text-white py-3 rounded-xl font-bold text-sm hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:bg-gray-200 disabled:text-gray-500"
                     >
-                      Revisar partida
+                      {gameType ? 'Revisar partida' : 'Escolha o tipo'}
                     </button>
                   </div>
                 </div>

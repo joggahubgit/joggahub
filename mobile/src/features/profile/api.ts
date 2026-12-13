@@ -1,7 +1,7 @@
 /** Profile/stats queries ported from Profile.tsx, PublicProfile.tsx and PlayerStatsSection.tsx (web). */
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
-import { hasTeams } from '@/lib/shared';
+import { hasTeams, isFriendly } from '@/lib/shared';
 
 export interface ProfileCounts {
   asOrganizer: number;
@@ -105,6 +105,8 @@ export interface MatchSummary {
   opponents: PersonRef[];
   ratingAfter: number | null;
   ratingDelta: number | null;
+  /** Shown in the list, never counted in the stats. */
+  friendly: boolean;
 }
 
 export interface PlayerStats {
@@ -131,7 +133,7 @@ export async function fetchPlayerStats(userId: string, sport: string): Promise<P
   const resultGameIds = results.map(r => r.game_id);
 
   const [{ data: gamesRows }, { data: allPlayers }, { data: historyForGames }] = await Promise.all([
-    supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
+    supabase.from('games').select('id, sport_type, game_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
     supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', resultGameIds),
     supabase.from('player_rating_history').select('game_id, rating').eq('player_id', userId).in('game_id', resultGameIds),
   ]);
@@ -173,6 +175,7 @@ export async function fetchPlayerStats(userId: string, sport: string): Promise<P
         opponents: roster.filter(p => p.team !== myTeam).map(toPerson),
         ratingAfter: ratingAfterByGame[r.game_id] ?? null,
         ratingDelta: null,
+        friendly: isFriendly(game?.game_type),
       };
     })
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));

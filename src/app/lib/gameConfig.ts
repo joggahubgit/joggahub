@@ -12,6 +12,28 @@
 export const PLATFORM_FEE_PERCENT = 0.08;
 export const PLATFORM_FEE_FIXED = 2.50;
 
+/**
+ * Durations (minutes) a player can pick for a private booking. The server has
+ * the same list in supabase/functions/_shared/checkout.ts (durationOrNull).
+ */
+export const BOOKING_DURATIONS = [60, 90, 120] as const;
+export type BookingDuration = (typeof BOOKING_DURATIONS)[number];
+export const BOOKING_DURATION_LABEL: Record<BookingDuration, string> = { 60: '1h', 90: '1h30', 120: '2h' };
+
+/**
+ * games.game_type, picked by whoever creates the game. Only 'competitive' games
+ * count for rating, ranking and stats; 'casual' is the friendly. Anything else
+ * counts as competitive (same rule as gameTypeOf in _shared/checkout.ts).
+ */
+export const GAME_TYPES = ['competitive', 'casual'] as const;
+export type GameType = (typeof GAME_TYPES)[number];
+export const GAME_TYPE_HINT: Record<GameType, string> = {
+  competitive: 'Vale para o ranking e para a sua pontuação',
+  casual: 'Só por diversão, não conta pontos',
+};
+export const isFriendly = (gameType: string | null | undefined) => gameType === 'casual';
+export const gameTypeLabel = (gameType: string | null | undefined) => (isFriendly(gameType) ? 'Amistosa' : 'Competitiva');
+
 /** Minimum players required to confirm any game. */
 export const DEFAULT_MIN_PLAYERS = 10;
 
@@ -73,14 +95,8 @@ export const CAPTURE_CUTOFF_HOURS = 2;
 /** Minutes after game end before automatic transition to pending_results. */
 export const PENDING_RESULTS_DELAY_MINUTES = 5;
 
-/** Hours after game end before auto-closing without XP (result window). */
+/** Hours after game end before auto-closing (result window). */
 export const RESULT_WINDOW_HOURS = 12;
-
-/** XP awarded to every participant on game completion. */
-export const XP_PARTICIPATION = 15;
-
-/** Additional XP awarded to the MVP. */
-export const XP_MVP_BONUS = 30;
 
 /** Returns the minimum players needed to confirm a game by sport type. */
 export function getMinPlayersForSport(sportType: string): number {

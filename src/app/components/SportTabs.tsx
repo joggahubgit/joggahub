@@ -3,10 +3,10 @@ import { ACTIVE_SPORTS, TEAM_SPORTS, teamSportLabel } from '@/app/lib/gameConfig
 const OPTIONS = TEAM_SPORTS.filter(s => ACTIVE_SPORTS.includes(s));
 
 /** Futevôlei | Beach Tennis — each sport has its own rating, ranking and level quiz. */
-export function SportTabs({ value, onChange }: { value: string; onChange: (sport: string) => void }) {
+export function SportTabs({ value, onChange, options = OPTIONS }: { value: string; onChange: (sport: string) => void; options?: string[] }) {
   return (
     <div className="flex gap-1 bg-gray-100 rounded-xl p-1" role="tablist">
-      {OPTIONS.map(s => (
+      {options.map(s => (
         <button
           key={s}
           role="tab"

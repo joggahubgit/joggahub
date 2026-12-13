@@ -8,7 +8,7 @@ import Stripe from 'https://esm.sh/stripe@14.21.0';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
-  METADATA_VERSION, UserError, assertReturnUrl, checkoutExpiresAt, corsHeaders, durationOrNull, json,
+  METADATA_VERSION, UserError, assertReturnUrl, checkoutExpiresAt, corsHeaders, durationOrNull, gameTypeOf, json,
   playerRule, round2, serviceFeeFor, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
 } from '../_shared/checkout.ts';
 import { customerFor, scheduledCheckoutParams, shouldSchedule } from '../_shared/scheduled.ts';
@@ -106,6 +106,7 @@ serve(async (req) => {
       ...slotMeta,
       durationMins: String(durationMins),
       payMode,
+      gameType: gameTypeOf(body.gameType),
       sport: court.sport_type,
       maxPlayers: String(maxPlayers),
       pricePerHour: String(pricePerHour),

@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeft, MapPin, Clock, CreditCard, Shield,
-  Loader2, ChevronRight, CalendarDays, Users, Lock,
+  Loader2, ChevronRight, CalendarDays, Users, Lock, Trophy,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { calcFees } from '@/app/lib/checkout';
-import { getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
+import { GAME_TYPE_HINT, gameTypeLabel, getMinPlayersForSport, getMaxPlayersForSport, type GameType } from '@/app/lib/gameConfig';
 import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import { scheduledHold } from '../lib/classSchedule';
 import { wallMs, wallNowMs } from '../lib/wallClock';
@@ -27,7 +27,7 @@ export default function PrivateGameReview() {
   const {
     slotId, price, time, endTime, courtId, courtName, venueName, date,
     maxPlayers, payMode, courtSport,
-    startTime, endTimeISO, duration, isDynamic,
+    startTime, endTimeISO, duration, isDynamic, gameType,
   } = (location.state as any) ?? {};
 
   const [loading, setLoading] = useState(false);
@@ -130,6 +130,7 @@ export default function PrivateGameReview() {
           // For split: authorize full court price (hold); for full: charge organizer's amount directly
           price: payMode === 'split' ? holdTotal : total,
           payMode: payMode ?? 'full',
+          gameType,
           successUrl,
           cancelUrl,
         },
@@ -203,6 +204,17 @@ export default function PrivateGameReview() {
                   <span className="text-sm font-semibold text-gray-800">
                     {time}{endTime ? ` – ${endTime}` : ''}
                   </span>
+                </div>
+              )}
+              {gameType && (
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-violet-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                    <Trophy className="w-4 h-4 text-violet-600" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-semibold text-gray-800">{gameTypeLabel(gameType)}</span>
+                    <p className="text-xs text-gray-400 mt-0.5">{GAME_TYPE_HINT[gameType as GameType]}</p>
+                  </div>
                 </div>
               )}
               <div className="flex items-center gap-3">

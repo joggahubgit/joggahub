@@ -11,9 +11,12 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock, GraduationCap, Lock, Mail, MapPin, Phone, Share2, Star } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { fetchCourtPage, fetchOpenGamesBySlot, fetchSlotGrid, type VenueCourt } from '@/features/courts/api';
-import { nextDays, type Duration, type SlotItem } from '@/features/courts/schedule';
+import { nextDays, type SlotItem } from '@/features/courts/schedule';
 import { getEnv } from '@/lib/env';
-import { formatBRL, getMaxPlayersForSport, getMinPlayersForSport } from '@/lib/shared';
+import {
+  BOOKING_DURATIONS, BOOKING_DURATION_LABEL, formatBRL, getMaxPlayersForSport, getMinPlayersForSport, type BookingDuration, type GameType,
+} from '@/lib/shared';
+import { GameTypePicker } from '@/components/GameType';
 import { useRealtimeRefetch } from '@/lib/useRealtimeRefetch';
 import { CLASSES_ENABLED } from '@/lib/features';
 import { CourtClassesTab } from '@/features/classes/CourtClassesTab';
@@ -107,11 +110,13 @@ export default function CourtDetails() {
   const [activeTab, setActiveTab] = useState<TabType>('book');
   const [imageIndex, setImageIndex] = useState(0);
   const [selectedDate, setSelectedDate] = useState(weekDays[1].date);
-  const [duration, setDuration] = useState<Duration>(90);
+  const [duration, setDuration] = useState<BookingDuration>(90);
   const [availableOnly, setAvailableOnly] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<Selected | null>(null);
   const [selectedOpenSlot, setSelectedOpenSlot] = useState<Selected | null>(null);
   const [payMode, setPayMode] = useState<'full' | 'split'>('full');
+  // Competitive or friendly: the player must pick, so it starts empty
+  const [gameType, setGameType] = useState<GameType | null>(null);
 
   const page = useQuery({ queryKey: ['court', id], queryFn: () => fetchCourtPage(id), enabled: !!id });
   const venueCourts = page.data?.courts ?? [];
@@ -167,7 +172,31 @@ export default function CourtDetails() {
   const webUrl = `${getEnv().webUrl}/court-details/${id}`;
   const sportFor = (courtId: string) => venueCourts.find(c => c.id === courtId)?.sport ?? '';
 
-  const totalAvailable = Object.values(slotsByCourt).flat().filter(s => s.available90 && !s.gameId).length;
+  // Same picker for private (Agendar) and open games (Jogos Abertos).
+  const durationPicker = (
+    <View className="flex-row items-center gap-2">
+      <Text className="text-sm text-gray-600 font-medium">Duração:</Text>
+      <View className="flex-row bg-gray-100 rounded-lg p-0.5">
+        {BOOKING_DURATIONS.map(d => (
+          <Pressable
+            key={d}
+            onPress={() => {
+              setDuration(d);
+              setSelectedSlot(null);
+              setSelectedOpenSlot(null);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: duration === d }}
+            className={`px-3 py-1.5 rounded-md ${duration === d ? 'bg-white shadow-sm' : ''}`}
+          >
+            <Text className={`text-xs font-bold ${duration === d ? 'text-gray-900' : 'text-gray-500'}`}>{BOOKING_DURATION_LABEL[d]}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+
+  const totalAvailable = Object.values(slotsByCourt).flat().filter(s => s.available[duration] && !s.gameId).length;
   const noSlots = Object.values(slotsByCourt).every(s => s.length === 0);
   const privateMin = selectedSlot ? getMinPlayersForSport(sportFor(selectedSlot.courtId)) : 0;
   const privateMax = selectedSlot ? getMaxPlayersForSport(sportFor(selectedSlot.courtId)) : 0;
@@ -176,14 +205,14 @@ export default function CourtDetails() {
 
   const pickSlot = (slot: SlotItem, c: VenueCourt) => {
     if (slot.gameId) return router.push({ pathname: '/game/[id]', params: { id: slot.gameId } });
-    const available = duration === 90 ? slot.available90 : slot.available120;
+    const available = slot.available[duration];
     if (!available) return;
     setSelectedSlot({
       slotId: slot.id,
       courtId: c.id,
       courtName: c.name,
       time: slot.time,
-      endTime: duration === 90 ? slot.endTime90 : slot.endTime120,
+      endTime: slot.endTime[duration],
       price: slot.pricePerHour * (duration / 60),
     });
   };
@@ -354,25 +383,7 @@ export default function CourtDetails() {
               <WeekStrip days={weekDays} selected={selectedDate} onSelect={selectDate} />
 
               <View className="flex-row items-center justify-between px-1 gap-3">
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-sm text-gray-600 font-medium">Duração:</Text>
-                  <View className="flex-row bg-gray-100 rounded-lg p-0.5">
-                    {([90, 120] as const).map(d => (
-                      <Pressable
-                        key={d}
-                        onPress={() => {
-                          setDuration(d);
-                          setSelectedSlot(null);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: duration === d }}
-                        className={`px-3 py-1.5 rounded-md ${duration === d ? 'bg-white shadow-sm' : ''}`}
-                      >
-                        <Text className={`text-xs font-bold ${duration === d ? 'text-gray-900' : 'text-gray-500'}`}>{d === 90 ? '1h30' : '2h'}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
+                {durationPicker}
                 <View className="flex-row items-center gap-2">
                   <Text className="text-xs text-gray-500">Só livres</Text>
                   <Pressable
@@ -401,14 +412,14 @@ export default function CourtDetails() {
                 <EmptyCard emoji="📅" title="Nenhum horário livre" lines={['Todos os horários estão ocupados neste dia.', 'Tente outra data.']} />
               ) : (
                 venueCourts.map(c => {
-                  const slots = (slotsByCourt[c.id] ?? []).filter(s => (availableOnly ? (duration === 90 ? s.available90 : s.available120) : true));
+                  const slots = (slotsByCourt[c.id] ?? []).filter(s => (availableOnly ? s.available[duration] : true));
                   if (!slots.length) return null;
                   return (
                     <CourtBlock key={c.id} court={c}>
                       <SlotGrid>
                         {slots.map(slot => {
                           const isSelected = selectedSlot?.time === slot.time && selectedSlot?.courtId === c.id;
-                          const isAvailable = duration === 90 ? slot.available90 : slot.available120;
+                          const isAvailable = slot.available[duration];
                           const hasGame = !!slot.gameId;
                           const box = isSelected
                             ? 'bg-gray-900 border-gray-900'
@@ -450,15 +461,17 @@ export default function CourtDetails() {
                       </View>
                       <Text className="text-xl font-bold text-gray-900">
                         {selectedSlot.time} – {selectedSlot.endTime}
-                        <Text className="text-sm text-gray-400"> {duration === 90 ? '1h30' : '2h'}</Text>
+                        <Text className="text-sm text-gray-400"> {BOOKING_DURATION_LABEL[duration]}</Text>
                       </Text>
                       <Text className="text-sm text-gray-500">{selectedSlot.courtName}</Text>
                     </View>
                     <View className="items-end">
                       <Text className="text-2xl font-bold text-gray-900">{formatBRL(selectedSlot.price)}</Text>
-                      <Text className="text-xs text-gray-400">quadra · {duration === 90 ? '1h30' : '2h'}</Text>
+                      <Text className="text-xs text-gray-400">quadra · {BOOKING_DURATION_LABEL[duration]}</Text>
                     </View>
                   </View>
+
+                  <GameTypePicker value={gameType} onChange={setGameType} />
 
                   <View>
                     <Text className="text-sm font-semibold text-gray-700 mb-2">Como deseja pagar?</Text>
@@ -507,6 +520,7 @@ export default function CourtDetails() {
                       <Text className="text-gray-600 font-semibold text-sm">Cancelar</Text>
                     </Pressable>
                     <Pressable
+                      disabled={!gameType}
                       onPress={() =>
                         router.push({
                           pathname: '/private-game-review',
@@ -522,12 +536,13 @@ export default function CourtDetails() {
                             price: String(selectedSlot.price),
                             maxPlayers: String(privateMax),
                             payMode,
+                            gameType,
                           },
                         })
                       }
-                      className="flex-1 bg-violet-600 py-3 rounded-xl items-center active:bg-violet-700"
+                      className={`flex-1 py-3 rounded-xl items-center ${gameType ? 'bg-violet-600 active:bg-violet-700' : 'bg-gray-200'}`}
                     >
-                      <Text className="text-white font-bold text-base">Ver revisão →</Text>
+                      <Text className={`font-bold text-base ${gameType ? 'text-white' : 'text-gray-500'}`}>{gameType ? 'Ver revisão →' : 'Escolha o tipo'}</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -539,6 +554,7 @@ export default function CourtDetails() {
           {activeTab === 'open-games' && (
             <View className="gap-4">
               <WeekStrip days={weekDays} selected={selectedDate} onSelect={selectDate} />
+              <View className="px-1">{durationPicker}</View>
 
               {grid.isPending ? (
                 <View className="items-center py-12">
@@ -562,7 +578,7 @@ export default function CourtDetails() {
                           const isSelected = selectedOpenSlot?.slotId === slot.id;
                           const spotsLeft = game ? game.maxPlayers - game.currentPlayers : null;
                           const isFull = !!game && spotsLeft === 0;
-                          const available = slot.available90;
+                          const available = slot.available[duration];
                           const box = isSelected
                             ? 'bg-gray-900 border-gray-900'
                             : game && !isFull
@@ -590,7 +606,7 @@ export default function CourtDetails() {
                                     setSelectedOpenSlot(
                                       isSelected
                                         ? null
-                                        : { slotId: slot.id, courtId: c.id, courtName: c.name, time: slot.time, endTime: slot.endTime90, price: slot.pricePerHour * 1.5 },
+                                        : { slotId: slot.id, courtId: c.id, courtName: c.name, time: slot.time, endTime: slot.endTime[duration], price: slot.pricePerHour * (duration / 60) },
                                     );
                                 }}
                                 disabled={(!available && !game) || isFull}
@@ -638,7 +654,10 @@ export default function CourtDetails() {
                     <Text className="text-xs font-semibold uppercase tracking-widest text-white opacity-60 mb-1">Nova partida aberta</Text>
                     <View className="flex-row items-end justify-between">
                       <View>
-                        <Text className="text-2xl font-bold text-white">{selectedOpenSlot.time}</Text>
+                        <Text className="text-2xl font-bold text-white">
+                          {selectedOpenSlot.time} – {selectedOpenSlot.endTime}
+                          <Text className="text-sm text-white opacity-70"> {BOOKING_DURATION_LABEL[duration]}</Text>
+                        </Text>
                         <Text className="text-sm text-white opacity-70 mt-0.5">
                           {selectedOpenSlot.courtName} ·{' '}
                           {new Date(`${selectedDate}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}
@@ -678,6 +697,7 @@ export default function CourtDetails() {
                         <Text className="text-gray-600 font-semibold text-sm">Cancelar</Text>
                       </Pressable>
                       <Pressable
+                        disabled={!gameType}
                         onPress={() =>
                           router.push({
                             pathname: '/open-game-review',
@@ -693,12 +713,13 @@ export default function CourtDetails() {
                               totalPrice: String(selectedOpenSlot.price),
                               maxPlayers: String(openMax),
                               minPlayers: String(openMin),
+                              gameType,
                             },
                           })
                         }
-                        className="flex-1 bg-gray-900 py-3 rounded-xl items-center justify-center active:bg-gray-800"
+                        className={`flex-1 py-3 rounded-xl items-center justify-center ${gameType ? 'bg-gray-900 active:bg-gray-800' : 'bg-gray-200'}`}
                       >
-                        <Text className="text-white font-bold text-sm">Revisar partida</Text>
+                        <Text className={`font-bold text-sm ${gameType ? 'text-white' : 'text-gray-500'}`}>{gameType ? 'Revisar partida' : 'Escolha o tipo'}</Text>
                       </Pressable>
                     </View>
                   </View>

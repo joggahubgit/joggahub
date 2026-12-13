@@ -128,6 +128,7 @@ export interface OpenGame {
   maxPlayers: number;
   pricePerPlayer: number;
   skillLevel: string | null;
+  gameType: string;
 }
 
 /** Open games with free spots, starting from now (mirrors FindGames). */
@@ -135,7 +136,7 @@ export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
   let q = supabase
     .from('games')
     // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-    .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, skill_level, courts!inner(venues!inner(is_public))')
+    .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, skill_level, game_type, courts!inner(venues!inner(is_public))')
     .eq('courts.venues.is_public', true)
     .in('courts.sport_type', ACTIVE_SPORTS)
     .eq('is_open', true)
@@ -165,6 +166,7 @@ export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
       maxPlayers: g.max_players ?? 0,
       pricePerPlayer: g.price_per_player ?? 0,
       skillLevel: g.skill_level ?? null,
+      gameType: g.game_type,
     };
   });
 }
@@ -185,6 +187,7 @@ export interface GameDetail {
   isOpen: boolean;
   isPrivate: boolean;
   payMode: 'split' | 'full';
+  gameType: string;
   sport: string;
   courtName: string;
   venueName: string;
@@ -272,6 +275,7 @@ export async function fetchGameDetail(id: string): Promise<GameDetail | null> {
     isOpen: !!game.is_open,
     isPrivate: !game.is_open && !!game.booking_id,
     payMode: game.pay_mode === 'full' ? 'full' : 'split',
+    gameType: game.game_type,
     sport,
     courtName: court?.name ?? 'Quadra',
     venueName: venue?.name ?? '',

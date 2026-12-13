@@ -8,6 +8,7 @@ import { CLASSES_ENABLED } from '../lib/features';
 import { UpcomingClassCard, useUpcomingClasses } from './classes/UpcomingClassCards';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
 import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
+import { GameTypeTag } from './GameTypePicker';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
 import { formatBRL } from '@/app/lib/classSchedule';
@@ -308,7 +309,7 @@ export default function Home() {
     supabase
       .from('games')
       // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-      .select('id, court_id, price_per_player, max_players, current_players, skill_level, is_open, scheduled_at, status, courts!inner(venues!inner(is_public))')
+      .select('id, court_id, price_per_player, max_players, current_players, skill_level, game_type, is_open, scheduled_at, status, courts!inner(venues!inner(is_public))')
       .eq('courts.venues.is_public', true)
       .in('courts.sport_type', ACTIVE_SPORTS)
       .eq('is_open', true)
@@ -431,7 +432,7 @@ export default function Home() {
             <Zap className="w-5 h-5 text-white" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-white text-sm">Bem-vindo, {profile?.name?.split(' ')[0]}! +20 XP</p>
+            <p className="font-bold text-white text-sm">Bem-vindo, {profile?.name?.split(' ')[0]}!</p>
             <p className="text-xs text-white/80">Perfil criado com sucesso. Bora jogar!</p>
           </div>
           <button onClick={() => setShowWelcome(false)} className="text-white/70 hover:text-white flex-shrink-0">
@@ -627,6 +628,7 @@ export default function Home() {
                 </div>
                 <div className="flex items-center gap-4 text-sm">
                   <div className="flex items-center gap-1 text-gray-600"><Users className="w-4 h-4" /><span>{game.current_players}/{game.max_players}</span></div>
+                  <GameTypeTag gameType={game.game_type} />
                   {game.skill_level && <span className="px-2 py-1 bg-violet-100 text-violet-700 rounded-full text-xs">{game.skill_level}</span>}
                 </div>
               </div>

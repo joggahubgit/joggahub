@@ -5,7 +5,10 @@ import { supabase } from '@/lib/supabase';
 import { redirectToCheckout, calcFees } from '@/app/lib/checkout';
 import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import ScheduledStatusBanner, { useMyScheduledPayment } from './payments/ScheduledStatusBanner';
-import { hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, CAPTURE_CUTOFF_HOURS, getMinPlayersForSport } from '@/app/lib/gameConfig';
+import {
+  CAPTURE_CUTOFF_HOURS, GAME_TYPE_HINT, PLAYER_CANCEL_CUTOFF_HOURS, gameTypeLabel, getMinPlayersForSport, hasTeams, isFriendly,
+} from '@/app/lib/gameConfig';
+import { GameTypeTag } from './GameTypePicker';
 import GameResultSubmit from './GameResultSubmit';
 import BottomNav from './BottomNav';
 import { wallMs, wallNowMs } from '@/app/lib/wallClock';
@@ -84,6 +87,7 @@ export default function OpenGamePage() {
   const [withinJoinCutoff, setWithinJoinCutoff] = useState(false); // true = no new players allowed (< CAPTURE_CUTOFF_HOURS)
   const [isPrivate, setIsPrivate] = useState(false);
   const [gamePayMode, setGamePayMode] = useState<'split' | 'full'>('split');
+  const [gameType, setGameType] = useState<string | null>(null);
   const [courtPrice, setCourtPrice] = useState(0);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [organizerPaid, setOrganizerPaid] = useState(true);
@@ -127,6 +131,7 @@ export default function OpenGamePage() {
       setCurrentPlayers(game.current_players ?? 1);
       setPricePerPlayer(game.price_per_player);
       setMaxPlayers(game.max_players);
+      setGameType(game.game_type);
       setCourtPrice(game.court_price ?? (game.price_per_player * 18));
 
       if (user) setCurrentUserId(user.id);
@@ -249,7 +254,7 @@ export default function OpenGamePage() {
       return [
         `🔒 Partida privada no JoggaHub!`,
         ``,
-        `🏟️ ${sportLabel(courtSport)}`,
+        `🏟️ ${sportLabel(courtSport)} · ${gameTypeLabel(gameType)}`,
         `📅 ${formatDate(date)}`,
         `🕐 ${time}${endTime ? ` – ${endTime}` : ''}`,
         `📍 ${courtName} · ${venueName}`,
@@ -263,7 +268,7 @@ export default function OpenGamePage() {
     return [
       `⚽ Partida aberta no JoggaHub!`,
       ``,
-      `🏟️ ${sportLabel(courtSport)}`,
+      `🏟️ ${sportLabel(courtSport)} · ${gameTypeLabel(gameType)}`,
       `📅 ${formatDate(date)}`,
       `🕐 ${time}${endTime ? ` – ${endTime}` : ''}`,
       `📍 ${courtName} · ${venueName}`,
@@ -360,6 +365,7 @@ export default function OpenGamePage() {
         gamePayMode,
         currentPlayers,
         maxPlayers,
+        gameType,
         ...(hasTeams(courtSport) ? { team: pendingTeam } : {}),
       },
     });
@@ -569,27 +575,6 @@ export default function OpenGamePage() {
           <GameResultSubmit gameId={id!} sport={courtSport} players={gamePlayerRoster} currentUserId={currentUserId} />
         )}
 
-        {/* Other sports: unchanged static MVP banners (no real submission flow yet) */}
-        {gameStatus === 'pending_results' && !hasTeams(courtSport) && isOrganizer && (
-          <div className="mx-5 mt-4 bg-orange-50 border border-orange-300 rounded-2xl px-4 py-3 flex items-center gap-3">
-            <Zap className="w-5 h-5 text-orange-500 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-orange-800">Partida encerrada — registre os dados</p>
-              <p className="text-xs text-orange-600 mt-0.5">Você tem até 12h para registrar o MVP. Após isso o XP não será contado.</p>
-            </div>
-          </div>
-        )}
-
-        {gameStatus === 'pending_results' && !hasTeams(courtSport) && isEnrolled && !isOrganizer && (
-          <div className="mx-5 mt-4 bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex items-center gap-3">
-            <Zap className="w-5 h-5 text-amber-500 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-amber-800">Vote no melhor jogador!</p>
-              <p className="text-xs text-amber-600 mt-0.5">Você tem até 12h para votar. O MVP ganha +30 XP.</p>
-            </div>
-          </div>
-        )}
-
         {/* Pending payment banner — organizer of a gestor-created booking */}
         {isOrganizer && !organizerPaid && pricePerPlayer > 0 && (
           <div className="mx-5 mt-4 bg-amber-50 border border-amber-300 rounded-2xl px-4 py-4">
@@ -650,6 +635,12 @@ export default function OpenGamePage() {
                 <p className="text-sm text-gray-500 mt-1 capitalize">
                   {formatDate(date)}{time ? `, ${time}` : ''}{endTime ? ` – ${endTime}` : ''}
                 </p>
+              )}
+              {gameType && (
+                <div className="mt-2 flex items-center gap-2 flex-wrap">
+                  <GameTypeTag gameType={gameType} />
+                  <span className="text-xs text-gray-500">{GAME_TYPE_HINT[isFriendly(gameType) ? 'casual' : 'competitive']}</span>
+                </div>
               )}
             </div>
           </div>

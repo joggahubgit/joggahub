@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, ChevronLeft, RotateCcw } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
-import { FUTEVOLEI_QUIZ, formatLevel, levelCategory, quizFor, quizRating } from '@/lib/shared';
+import { FUTEVOLEI_QUIZ, LEVEL_SPEED_HINT, formatLevel, levelCategory, quizFor, quizRating } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
 
 export type QuizAnswers = (number | null)[];
@@ -43,7 +43,7 @@ export function LevelQuiz({ sport = 'futevolei', answers, onChange, onConfirm, c
           <Text className="text-base font-semibold text-white mt-1">{levelCategory(result.rating)}</Text>
         </LinearGradient>
         <Text className="text-sm text-gray-500 text-center px-2">
-          Ele se ajusta sozinho conforme você joga — mais rápido nas primeiras 10 partidas.
+          {LEVEL_SPEED_HINT}
         </Text>
         {onConfirm && (
           <Pressable

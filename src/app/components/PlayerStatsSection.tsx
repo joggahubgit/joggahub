@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Loader2, Coins } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PROVISIONAL_MATCHES_THRESHOLD } from '@/app/lib/futevoleiLevels';
-import { teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
+import { isFriendly, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
+import { GameTypeTag } from './GameTypePicker';
 
 interface Props {
   userId: string;
@@ -32,6 +33,7 @@ interface MatchSummary {
   opponents: PersonRef[];
   ratingAfter: number | null;
   ratingDelta: number | null;
+  friendly: boolean; // shown in the list, never counted in the stats
 }
 
 const STATUS_BADGE: Record<ResultStatus, { label: string; className: string }> = {
@@ -226,7 +228,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
       const resultGameIds = resultsRows.map(r => r.game_id);
 
       const [{ data: gamesRows }, { data: allPlayers }, { data: historyForGames }] = await Promise.all([
-        supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
+        supabase.from('games').select('id, sport_type, game_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
         supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', resultGameIds),
         supabase.from('player_rating_history').select('game_id, rating').eq('player_id', userId).in('game_id', resultGameIds),
       ]);
@@ -276,6 +278,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
           opponents: opponents.map(toPerson),
           ratingAfter,
           ratingDelta: null, // filled below once sorted
+          friendly: isFriendly(game?.game_type),
         };
       }).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 
@@ -307,7 +310,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
     );
   }
 
-  const confirmedMatches = matches.filter(m => m.status === 'confirmed');
+  const confirmedMatches = matches.filter(m => m.status === 'confirmed' && !m.friendly);
   const totalMatches = confirmedMatches.length;
   const wins = confirmedMatches.filter(m => m.won).length;
   const last10 = confirmedMatches.slice(0, 10);
@@ -334,7 +337,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
       <div className="bg-white rounded-2xl border border-gray-200 p-5">
         <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(sport)}</p>
         {rating === null ? (
-          <p className="text-sm text-gray-500">Ainda sem partidas de {teamSportName(sport)} registradas.</p>
+          <p className="text-sm text-gray-500">Ainda sem partidas competitivas de {teamSportName(sport)} registradas.</p>
         ) : (
           <>
             <div className="flex items-center justify-between mb-1">
@@ -390,6 +393,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
                     )}
                   </div>
                   <p className="text-xs text-gray-500 truncate">{m.venueName}</p>
+                  {m.friendly && <div className="mt-1"><GameTypeTag gameType="casual" /></div>}
                 </div>
               </div>
             ))}
@@ -400,7 +404,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
       {/* Stats grid */}
       {totalMatches > 0 && (
         <div className="bg-white rounded-2xl border border-gray-200 p-5">
-          <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-4">Estatísticas</p>
+          <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-4">Estatísticas · Competitivas</p>
           <div className="grid grid-cols-2 gap-4 mb-4">
             <div>
               <p className="text-2xl font-black text-gray-900">{totalMatches}</p>

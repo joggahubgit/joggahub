@@ -99,7 +99,7 @@ serve(async (req) => {
         scheduled_at: `${opt.start}:00`, scheduled_end_at: `${opt.end}:00`, is_open: opt.open, status: opt.status,
         max_players: opt.maxPlayers ?? (opt.sport === 'futevolei' ? 4 : 10), current_players: n,
         price_per_player: opt.open ? opt.courtPrice / 4 : opt.courtPrice, court_price: opt.courtPrice,
-        pay_mode: opt.open ? 'split' : 'full', sport_type: opt.sport, game_type: 'casual',
+        pay_mode: opt.open ? 'split' : 'full', sport_type: opt.sport, game_type: 'competitive',
         stripe_split_captured: !opt.pendingPayment && (opt.mode === 'paid' || opt.mode === 'refunded'),
       }).select('id').single();
       if (gErr) throw new Error(`game ${opt.label}: ${gErr.message}`);

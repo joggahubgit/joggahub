@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Trophy, Search, Send, MapPin } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/app/contexts/AuthContext';
-import { PROVISIONAL_MATCHES_THRESHOLD } from '@/app/lib/futevoleiLevels';
+import { PROVISIONAL_MATCHES_THRESHOLD, matchesToRanking, matchesToRankingText } from '@/app/lib/futevoleiLevels';
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
-import { teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
+import { isFriendly, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
+import { GameTypeTag } from './GameTypePicker';
 import { SportTabs } from './SportTabs';
 import ComingSoonBanner from './ComingSoonBanner';
 import BottomNav from './BottomNav';
@@ -45,6 +46,7 @@ interface FeedItem {
   teamA: FeedPerson[];
   teamB: FeedPerson[];
   winningTeam: 'a' | 'b' | null;
+  friendly: boolean;
 }
 
 function avatarCircle(name: string, avatarUrl: string | null | undefined, size = 'w-10 h-10', textSize = 'text-sm') {
@@ -73,6 +75,8 @@ export default function Community() {
   const [sport, setSport] = useState('futevolei');
   const [rankingsLoading, setRankingsLoading] = useState(true);
   const [selectedCity, setSelectedCity] = useState<string>('');
+  // My confirmed competitive matches in this sport (null = still loading)
+  const [myMatches, setMyMatches] = useState<number | null>(null);
 
   // ── Ranking: clube ──
   const [venueOptions, setVenueOptions] = useState<VenueOption[]>([]);
@@ -92,6 +96,7 @@ export default function Community() {
       .from('player_ratings')
       .select('player_id, rating, matches_played, profiles(name, avatar_url, location)')
       .eq('sport_type', sport)
+      .gte('matches_played', PROVISIONAL_MATCHES_THRESHOLD)
       .order('rating', { ascending: false })
       .limit(500)
       .then(({ data }) => {
@@ -120,6 +125,15 @@ export default function Community() {
       });
     return () => { cancelled = true; };
   }, [profile?.location, sport]);
+
+  useEffect(() => {
+    setMyMatches(null);
+    if (!user) return;
+    let cancelled = false;
+    supabase.from('player_ratings').select('matches_played').eq('player_id', user.id).eq('sport_type', sport).maybeSingle()
+      .then(({ data, error }) => { if (!cancelled && !error) setMyMatches(data?.matches_played ?? 0); });
+    return () => { cancelled = true; };
+  }, [user?.id, sport]);
 
   useEffect(() => {
     if (!user) { setVenuesLoading(false); return; }
@@ -154,7 +168,8 @@ export default function Community() {
       const { data: gamesAtVenue } = await supabase
         .from('games')
         .select('id, courts(venue_id)')
-        .eq('sport_type', sport);
+        .eq('sport_type', sport)
+        .eq('game_type', 'competitive');
       const gameIds = (gamesAtVenue ?? [])
         .filter((g: any) => g.courts?.venue_id === selectedVenueId)
         .map((g: any) => g.id);
@@ -212,7 +227,7 @@ export default function Community() {
 
       const gameIds = results.map(r => r.game_id);
       const [{ data: gamesRows }, { data: playersRows }] = await Promise.all([
-        supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
+        supabase.from('games').select('id, sport_type, game_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
         supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', gameIds),
       ]);
       if (cancelled) return;
@@ -253,6 +268,7 @@ export default function Community() {
           teamA,
           teamB,
           winningTeam,
+          friendly: isFriendly(game?.game_type),
         };
       });
 
@@ -331,6 +347,7 @@ export default function Community() {
                 <p className="text-xs text-gray-400 flex items-center gap-1 mb-3">
                   <MapPin className="w-3.5 h-3.5" />
                   {item.sport ? `${teamSportLabel(item.sport)} · ` : ''}{item.venueName}{item.date ? ` · ${formatFeedDate(item.date)}` : ''}
+                  {item.friendly && <GameTypeTag gameType="casual" />}
                 </p>
                 <div className="flex items-center gap-3">
                   <div className={`flex-1 rounded-lg p-3 ${item.winningTeam === 'a' ? 'bg-green-50 border border-green-200' : 'bg-gray-50 border border-gray-100'}`}>
@@ -393,7 +410,6 @@ export default function Community() {
               venuesLoading ? null : venueOptions.length === 0 ? (
                 <p className="text-sm text-gray-400 mt-3">Você ainda não jogou {teamSportName(sport)} em nenhum clube.</p>
               ) : (
-                <>
                   <select
                     value={selectedVenueId}
                     onChange={e => setSelectedVenueId(e.target.value)}
@@ -401,9 +417,21 @@ export default function Community() {
                   >
                     {venueOptions.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                   </select>
-                  <p className="text-[11px] text-gray-400 mt-2">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas de {teamSportName(sport)} confirmadas.</p>
-                </>
               )
+            )}
+
+            <p className="text-[11px] text-gray-400 mt-3">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas competitivas de {teamSportName(sport)} confirmadas.</p>
+
+            {myMatches !== null && matchesToRanking(myMatches) > 0 && (
+              <div className="mt-3 bg-violet-50 border border-violet-100 rounded-xl p-4">
+                <p className="text-sm font-semibold text-violet-900">{matchesToRankingText(matchesToRanking(myMatches), teamSportName(sport))}</p>
+                <div className="flex items-center gap-3 mt-2">
+                  <div className="flex-1 h-1.5 bg-violet-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-violet-600 rounded-full" style={{ width: `${(myMatches / PROVISIONAL_MATCHES_THRESHOLD) * 100}%` }} />
+                  </div>
+                  <span className="text-xs font-semibold text-violet-700">{myMatches}/{PROVISIONAL_MATCHES_THRESHOLD}</span>
+                </div>
+              </div>
             )}
           </div>
 
@@ -411,7 +439,7 @@ export default function Community() {
             <p className="px-6 text-sm text-gray-400">Carregando...</p>
           ) : activeRankings.length === 0 ? (
             <p className="px-6 text-sm text-gray-500">
-              {rankingScope === 'clube' && venueOptions.length === 0 ? '' : 'Nenhum jogador encontrado nesse recorte.'}
+              {rankingScope === 'clube' && venueOptions.length === 0 ? '' : 'Ainda ninguém chegou ao ranking aqui.'}
             </p>
           ) : (
             <>
@@ -500,12 +528,7 @@ export default function Community() {
                       {player.avatarUrl ? <img src={player.avatarUrl} alt="" className="w-full h-full object-cover" /> : player.avatar}
                     </div>
                     <div className="flex-1">
-                      <div className="font-semibold text-gray-900 flex items-center gap-1.5">
-                        {player.name}
-                        {player.matches_played < PROVISIONAL_MATCHES_THRESHOLD && (
-                          <span className="text-[9px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 px-1 py-0.5 rounded">Provisório</span>
-                        )}
-                      </div>
+                      <div className="font-semibold text-gray-900">{player.name}</div>
                       <div className="text-sm text-gray-600">{player.matches_played} partidas</div>
                     </div>
                     <div className="text-right">

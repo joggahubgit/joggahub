@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CheckCircle, ChevronDown, ChevronUp, Clock, MapPin, ShieldCheck, Users, X } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
 import { calcFees, startCheckout } from '@/features/payments/checkout';
 import { ScheduledHoldNotice } from '@/features/payments/scheduled';
 import palette from '../../../tailwind.palette';
@@ -22,6 +23,7 @@ type Params = {
   totalPrice: string;
   maxPlayers: string;
   minPlayers: string;
+  gameType: string;
 };
 
 const SPORT_LABELS: Record<string, string> = {
@@ -60,7 +62,7 @@ export default function OpenGameReview() {
     try {
       await startCheckout(
         'create-checkout-session',
-        { mode: 'organizer', slotId: p.slotId, durationMins, maxPlayers, captureManual: true },
+        { mode: 'organizer', slotId: p.slotId, durationMins, maxPlayers, gameType: p.gameType, captureManual: true },
         { mode: 'organizer', courtName: p.courtName, venueName: p.venueName, date: p.date, time: p.time, endTime: p.endTime },
       );
     } catch (e) {
@@ -98,6 +100,7 @@ export default function OpenGameReview() {
                   <MapPin size={14} color={palette.gray['500']} />
                   <Text className="text-sm text-gray-500">{p.venueName}</Text>
                 </View>
+                <GameTypeTag gameType={p.gameType} hint />
               </View>
             </View>
             <View className="items-center gap-1 pt-1">

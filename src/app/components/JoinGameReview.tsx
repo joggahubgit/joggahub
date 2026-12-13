@@ -5,6 +5,7 @@ import { redirectToCheckout, calcFees } from '@/app/lib/checkout';
 import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import { supabase } from '@/lib/supabase';
 import { formatBRL } from '@/app/lib/classSchedule';
+import { GameTypeTag } from './GameTypePicker';
 
 interface JoinState {
   gameId: string;
@@ -23,6 +24,7 @@ interface JoinState {
   maxPlayers?: number;
   gamePayMode?: 'split' | 'full';
   team?: 'a' | 'b';
+  gameType?: string;
 }
 
 const SPORT_LABELS: Record<string, string> = {
@@ -174,6 +176,7 @@ export default function JoinGameReview() {
                     <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
                     {state.venueName}
                   </div>
+                  {state.gameType && <div className="pt-1"><GameTypeTag gameType={state.gameType} /></div>}
                 </div>
               </div>
               {durationLabel && (

@@ -21,5 +21,19 @@ export const FUTEVOLEI_LEVELS: FutevoleiLevelOption[] = [
   { key: 'competidor',   label: 'Competidor',   description: 'Já joguei torneios ou competições', rating: 5.5 },
 ];
 
-/** Below this many confirmed matches, the rating is still "provisório" — moves fast, shown with a badge. */
+/**
+ * Below this many confirmed competitive matches, the rating is still
+ * "provisório" (badge) and the player is not in any ranking.
+ */
 export const PROVISIONAL_MATCHES_THRESHOLD = 10;
+
+/** Competitive matches still missing to enter the rankings (0 = already in). */
+export const matchesToRanking = (matchesPlayed: number): number =>
+  Math.max(0, PROVISIONAL_MATCHES_THRESHOLD - matchesPlayed);
+
+/** "Faltam 4 partidas competitivas de futevôlei para você entrar no ranking." */
+export function matchesToRankingText(missing: number, sportName: string): string {
+  return missing === 1
+    ? `Falta 1 partida competitiva de ${sportName} para você entrar no ranking.`
+    : `Faltam ${missing} partidas competitivas de ${sportName} para você entrar no ranking.`;
+}

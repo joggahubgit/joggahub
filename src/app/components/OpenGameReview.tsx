@@ -3,6 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { X, Clock, Users, MapPin, ShieldCheck, ChevronDown, ChevronUp, Loader2, CheckCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { redirectToCheckout, calcFees } from '@/app/lib/checkout';
+import { GameTypeTag } from './GameTypePicker';
+import { GAME_TYPE_HINT, type GameType } from '@/app/lib/gameConfig';
 import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import { formatBRL } from '@/app/lib/classSchedule';
 
@@ -19,6 +21,7 @@ interface GameState {
   maxPlayers: number;
   minPlayers: number;
   pricePerPlayer: number;
+  gameType: GameType;
 }
 
 const SPORT_LABELS: Record<string, string> = {
@@ -102,6 +105,7 @@ export default function OpenGameReview() {
         slotId: state.slotId,
         durationMins,
         maxPlayers: Number(state.maxPlayers),
+        gameType: state.gameType,
         captureManual: true,
         successUrl: `${origin}/payment-success?${successParams}&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${origin}/court-details/${state.courtId}`,
@@ -145,6 +149,10 @@ export default function OpenGameReview() {
                   <div className="flex items-center gap-1 text-sm text-gray-500">
                     <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
                     {state.venueName}
+                  </div>
+                  <div className="pt-1 flex items-center gap-2 flex-wrap">
+                    <GameTypeTag gameType={state.gameType} />
+                    <span className="text-xs text-gray-500">{GAME_TYPE_HINT[state.gameType]}</span>
                   </div>
                 </div>
               </div>

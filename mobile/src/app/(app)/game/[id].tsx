@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Calendar, CheckCircle, Clock, Copy, Crown, Lock, MapPin, MessageCircle, Search, Share2, Shield, Trash2, X, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchGameDetail, type GameDetail, type GamePlayer } from '@/features/games/api';
@@ -20,7 +21,7 @@ import { ScheduledHoldNotice, ScheduledStatusBanner, useMyScheduledPayment } fro
 import { getEnv } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 import { confirmAction } from '@/lib/confirm';
-import { formatBRL, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS } from '@/lib/shared';
+import { formatBRL, gameTypeLabel, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
 const SPORT_LABELS: Record<string, string> = {
@@ -34,13 +35,13 @@ const formatDate = (iso: string) =>
 function shareMessage(g: GameDetail, date: string, time: string, endTime: string, url: string) {
   const when = `🕐 ${time}${endTime ? ` – ${endTime}` : ''}`;
   if (g.isPrivate) {
-    return ['🔒 Partida privada no JoggaHub!', '', `🏟️ ${sportLabel(g.sport)}`, `📅 ${formatDate(date)}`, when, `📍 ${g.courtName} · ${g.venueName}`, '', 'Acesse pelo link para confirmar sua presença:', url].join('\n');
+    return ['🔒 Partida privada no JoggaHub!', '', `🏟️ ${sportLabel(g.sport)} · ${gameTypeLabel(g.gameType)}`, `📅 ${formatDate(date)}`, when, `📍 ${g.courtName} · ${g.venueName}`, '', 'Acesse pelo link para confirmar sua presença:', url].join('\n');
   }
   const remaining = g.maxPlayers - g.currentPlayers;
   return [
     '⚽ Partida aberta no JoggaHub!',
     '',
-    `🏟️ ${sportLabel(g.sport)}`,
+    `🏟️ ${sportLabel(g.sport)} · ${gameTypeLabel(g.gameType)}`,
     `📅 ${formatDate(date)}`,
     when,
     `📍 ${g.courtName} · ${g.venueName}`,
@@ -297,6 +298,7 @@ export default function OpenGamePage() {
         gamePayMode: g.payMode,
         currentPlayers: String(g.currentPlayers),
         maxPlayers: String(g.maxPlayers),
+        gameType: g.gameType,
         ...(hasTeams(g.sport) ? { team: pendingTeam } : {}),
       },
     });
@@ -411,25 +413,6 @@ export default function OpenGamePage() {
           <GameResultSubmit sport={g.sport} gameId={g.id} players={g.players.map(p => ({ id: p.id, name: p.name, avatarUrl: p.avatarUrl }))} currentUserId={userId} />
         )}
 
-        {status === 'pending_results' && !hasTeams(g.sport) && isOrganizer && (
-          <View className="mx-5 mt-4 bg-orange-50 border border-orange-300 rounded-2xl px-4 py-3 flex-row items-center gap-3">
-            <Zap size={20} color={palette.orange['500']} />
-            <View className="flex-1">
-              <Text className="text-sm font-bold text-orange-800">Partida encerrada — registre os dados</Text>
-              <Text className="text-xs text-orange-600 mt-0.5">Você tem até 12h para registrar o MVP. Após isso o XP não será contado.</Text>
-            </View>
-          </View>
-        )}
-        {status === 'pending_results' && !hasTeams(g.sport) && isEnrolled && !isOrganizer && (
-          <View className="mx-5 mt-4 bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex-row items-center gap-3">
-            <Zap size={20} color={palette.amber['500']} />
-            <View className="flex-1">
-              <Text className="text-sm font-bold text-amber-800">Vote no melhor jogador!</Text>
-              <Text className="text-xs text-amber-600 mt-0.5">Você tem até 12h para votar. O MVP ganha +30 XP.</Text>
-            </View>
-          </View>
-        )}
-
         {isOrganizer && !g.organizerPaid && g.pricePerPlayer > 0 && (
           <View className="mx-5 mt-4 bg-amber-50 border border-amber-300 rounded-2xl px-4 py-4">
             <View className="flex-row items-start gap-3 mb-3">
@@ -480,6 +463,9 @@ export default function OpenGamePage() {
                 {endTime ? ` – ${endTime}` : ''}
               </Text>
             )}
+            <View className="mt-2">
+              <GameTypeTag gameType={g.gameType} hint />
+            </View>
           </View>
           <View className="flex-row pt-4">
             <View className="flex-1 items-center">

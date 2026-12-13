@@ -12,7 +12,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   CAPTURE_CUTOFF_HOURS, METADATA_VERSION, SPORT_LABELS, UserError, assertReturnUrl, checkoutExpiresAt,
-  corsHeaders, durationOrNull, json, playerRule, round2, serviceFeeFor, wallLabel, wallMs, wallNowMs, withSessionId,
+  corsHeaders, durationOrNull, gameTypeOf, json, playerRule, round2, serviceFeeFor, wallLabel, wallMs, wallNowMs, withSessionId,
 } from '../_shared/checkout.ts';
 import { hasTeams } from '../_shared/setRules.ts';
 import { customerFor, scheduledCheckoutParams, shouldSchedule } from '../_shared/scheduled.ts';
@@ -77,6 +77,7 @@ serve(async (req) => {
       metadata = {
         kind: 'organizer', slotId: slot.id, courtId: slot.court_id, durationMins: String(durationMins),
         maxPlayers: String(maxPlayers), sport: court.sport_type, vagaPrice: String(vagaPrice), courtPrice: String(courtPrice),
+        gameType: gameTypeOf(body.gameType),
       };
     } else if (mode === 'join_self' || mode === 'join_other' || mode === 'pay_reservation') {
       const { data: game } = await db.from('games')

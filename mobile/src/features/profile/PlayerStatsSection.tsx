@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Coins } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, teamSportLabel, teamSportName, wallDate, wallTime } from '@/lib/shared';
+import { GameTypeTag } from '@/components/GameType';
 import { fetchPlayerStats, type PersonRef, type ResultStatus } from './api';
 import palette from '../../../tailwind.palette';
 
@@ -138,7 +139,7 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
   }
 
   const { rating, history, matches } = q.data;
-  const confirmed = matches.filter(m => m.status === 'confirmed');
+  const confirmed = matches.filter(m => m.status === 'confirmed' && !m.friendly);
   const wins = confirmed.filter(m => m.won).length;
   const last10 = confirmed.slice(0, 10);
   const last10Wins = last10.filter(m => m.won).length;
@@ -163,7 +164,7 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
       <View className="bg-white rounded-2xl border border-gray-200 p-5">
         <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">Pontuação · {teamSportLabel(sport)}</Text>
         {rating === null ? (
-          <Text className="text-sm text-gray-500">Ainda sem partidas de {teamSportName(sport)} registradas.</Text>
+          <Text className="text-sm text-gray-500">Ainda sem partidas competitivas de {teamSportName(sport)} registradas.</Text>
         ) : (
           <>
             <View className="flex-row items-center justify-between mb-1">
@@ -223,6 +224,11 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
                   <Text className="text-xs text-gray-500" numberOfLines={1}>
                     {m.venueName}
                   </Text>
+                  {m.friendly && (
+                    <View className="mt-1">
+                      <GameTypeTag gameType="casual" />
+                    </View>
+                  )}
                 </View>
               </Pressable>
             ))}
@@ -232,7 +238,7 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
 
       {confirmed.length > 0 && (
         <View className="bg-white rounded-2xl border border-gray-200 p-5">
-          <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-4">Estatísticas</Text>
+          <Text className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-4">Estatísticas · Competitivas</Text>
           <View className="flex-row flex-wrap mb-4" style={{ rowGap: 16 }}>
             {[
               [confirmed.length, 'Totais', 'text-gray-900'],

@@ -17,8 +17,6 @@ const GAME_TYPES: { value: GameType; label: string; badge: string; color: string
     border: 'border-green-400',
     points: [
       'Times sorteados e rotativos',
-      '+15 XP por participar',
-      '+30 XP ao melhor jogador (votação)',
     ],
   },
   {
@@ -30,8 +28,6 @@ const GAME_TYPES: { value: GameType; label: string; badge: string; color: string
     border: 'border-violet-500',
     points: [
       'Times pré-definidos pelo organizador',
-      '+15 XP por participar',
-      '+30 XP ao melhor jogador (votação)',
     ],
   },
 ];

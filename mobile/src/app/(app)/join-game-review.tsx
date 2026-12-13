@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle, ChevronDown, ChevronUp, Clock, Lock, MapPin, ShieldCheck, Users, X } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
 import { calcFees, startCheckout } from '@/features/payments/checkout';
 import { ScheduledHoldNotice } from '@/features/payments/scheduled';
 import { supabase } from '@/lib/supabase';
@@ -30,6 +31,7 @@ type Params = {
   currentPlayers: string;
   maxPlayers: string;
   team?: 'a' | 'b';
+  gameType?: string;
 };
 
 const SPORT_LABELS: Record<string, string> = {
@@ -176,6 +178,7 @@ export default function JoinGameReview() {
                 <MapPin size={14} color={palette.gray['500']} />
                 <Text className="text-sm text-gray-500">{p.venueName}</Text>
               </View>
+              {!!p.gameType && <GameTypeTag gameType={p.gameType} />}
             </View>
           </View>
           {!!durationLabel && (

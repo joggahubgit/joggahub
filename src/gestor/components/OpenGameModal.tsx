@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Users, MapPin, Clock, DollarSign, CheckCircle, AlertCircle, Loader2, ChevronLeft, Trophy, XCircle, ShieldCheck, Hourglass, Star } from 'lucide-react';
+import { X, Users, MapPin, Clock, DollarSign, CheckCircle, AlertCircle, Loader2, ChevronLeft, Trophy, XCircle, ShieldCheck, Hourglass } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { getMinPlayersForSport } from '@/app/lib/gameConfig';
 import { AuthorizeLateCancel, inLateCancelWindow } from './AuthorizeLateCancel';
@@ -31,7 +31,6 @@ interface GameDetail {
   organizer_id: string;
   court_id: string;
   status?: string;
-  xp_distributed?: boolean;
   cancelled?: boolean;
 }
 
@@ -240,8 +239,8 @@ export function OpenGameModal({ gameId, slotId, courtName, onClose, onRefresh }:
                   )}
                   {resolvedStatus === 'completed' && (
                     <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex items-center gap-1">
-                      {game.xp_distributed ? <Star className="w-3 h-3" /> : <CheckCircle className="w-3 h-3" />}
-                      {game.xp_distributed ? 'Encerrada (XP distribuído)' : 'Encerrada'}
+                      <CheckCircle className="w-3 h-3" />
+                      Encerrada
                     </span>
                   )}
                   {resolvedStatus === 'expired' && (
@@ -366,7 +365,7 @@ export function OpenGameModal({ gameId, slotId, courtName, onClose, onRefresh }:
               {resolvedStatus === 'completed' && (
                 <div className="flex items-center gap-2 p-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-700 text-sm font-semibold">
                   <CheckCircle className="w-4 h-4 text-gray-500 flex-shrink-0" />
-                  {game.xp_distributed ? 'Partida encerrada — XP distribuído aos jogadores.' : 'Partida encerrada.'}
+                  Partida encerrada.
                 </div>
               )}
               {resolvedStatus === 'expired' && (

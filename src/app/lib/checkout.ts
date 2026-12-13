@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_FEE_PERCENT, PLATFORM_FEE_FIXED } from './gameConfig';
+import { PLATFORM_FEE_PERCENT, PLATFORM_FEE_FIXED, type GameType } from './gameConfig';
 
 export function calcFees(base: number) {
   const fee = Math.ceil((base * PLATFORM_FEE_PERCENT + PLATFORM_FEE_FIXED) * 100) / 100;
@@ -18,7 +18,7 @@ interface CheckoutParams {
   vagaPrice: number;
   mode: 'organizer' | 'join_self' | 'join_other' | 'pay_reservation';
   slotId?: string;
-  /** Duration in minutes (90 or 120) — required for organizer flow price validation */
+  /** Duration in minutes (BOOKING_DURATIONS) — required for organizer flow price validation */
   durationMins?: number;
   /** When true, Stripe authorizes but does not capture immediately (split join hold) */
   captureManual?: boolean;
@@ -32,6 +32,8 @@ interface CheckoutParams {
   team?: 'a' | 'b';
   /** Organizer flow: roster size the organizer picked (validated by the server) */
   maxPlayers?: number;
+  /** Organizer flow: competitive (counts for ranking) or casual (friendly) */
+  gameType?: GameType;
   /** join_other: the player being paid for (the payer always comes from the session) */
   targetPlayerId?: string;
 }

@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, Calendar, GraduationCap, MapPin, Menu, Search, Trophy, Users, X, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchOpenGames, fetchUpcomingGames, type UpcomingGame } from '@/features/games/api';
 import { fetchUnreadCount, fetchUpcomingBookings, fetchVenueCards, type UpcomingBooking } from '@/features/home/api';
@@ -297,7 +298,7 @@ export default function Home() {
               <Zap size={20} color="#ffffff" />
             </View>
             <View className="flex-1">
-              <Text className="font-bold text-white text-sm">Bem-vindo, {firstName}! +20 XP</Text>
+              <Text className="font-bold text-white text-sm">Bem-vindo, {firstName}!</Text>
               <Text className="text-xs text-white/80">Perfil criado com sucesso. Bora jogar!</Text>
             </View>
             <Pressable onPress={() => setShowWelcome(false)} accessibilityLabel="Fechar" hitSlop={10}>
@@ -397,6 +398,7 @@ export default function Home() {
                         {game.currentPlayers}/{game.maxPlayers}
                       </Text>
                     </View>
+                    <GameTypeTag gameType={game.gameType} />
                     {!!game.skillLevel && (
                       <View className="px-2 py-1 bg-violet-100 rounded-full">
                         <Text className="text-violet-700 text-xs">{game.skillLevel}</Text>

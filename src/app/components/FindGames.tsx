@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
 import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
 import { wallNowIso } from '@/app/lib/wallClock';
+import { GameTypeTag } from './GameTypePicker';
 
 interface GameCard {
   id: string;
@@ -17,6 +18,7 @@ interface GameCard {
   currentPlayers: number;
   maxPlayers: number;
   pricePerPlayer: number;
+  gameType: string;
 }
 
 const SPORT_LABELS: Record<string, string> = {
@@ -37,7 +39,7 @@ export default function FindGames() {
       const { data: allGameRows } = await supabase
         .from('games')
         // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-        .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, status, courts!inner(venues!inner(is_public))')
+        .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, status, game_type, courts!inner(venues!inner(is_public))')
         .eq('courts.venues.is_public', true)
         .in('courts.sport_type', ACTIVE_SPORTS)
         .eq('is_open', true)
@@ -84,6 +86,7 @@ export default function FindGames() {
           currentPlayers: g.current_players ?? 0,
           maxPlayers: g.max_players ?? 0,
           pricePerPlayer: g.price_per_player ?? 0,
+          gameType: g.game_type,
         };
       });
 
@@ -153,6 +156,7 @@ export default function FindGames() {
                 <Clock className="w-4 h-4" />
                 <span className="capitalize">{game.date} · {game.time}</span>
               </div>
+              <GameTypeTag gameType={game.gameType} />
             </div>
 
             {/* Players bar */}

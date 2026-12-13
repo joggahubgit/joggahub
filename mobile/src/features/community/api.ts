@@ -1,6 +1,6 @@
 /** Community feed + futevôlei rankings, ported from Community.tsx (web). */
 import { supabase } from '@/lib/supabase';
-import { PROVISIONAL_MATCHES_THRESHOLD } from '@/lib/shared';
+import { PROVISIONAL_MATCHES_THRESHOLD, isFriendly } from '@/lib/shared';
 
 export interface RankingRow {
   position: number;
@@ -28,6 +28,7 @@ export async function fetchRankings(sport: string): Promise<RankingRow[]> {
     .from('player_ratings')
     .select('player_id, rating, matches_played, profiles(name, avatar_url, location)')
     .eq('sport_type', sport)
+    .gte('matches_played', PROVISIONAL_MATCHES_THRESHOLD)
     .order('rating', { ascending: false })
     .limit(500);
   if (error) throw error;
@@ -55,7 +56,7 @@ export async function fetchMyVenues(userId: string, sport: string): Promise<Venu
 
 /** Ranking of players with 10+ confirmed matches who played at a club. */
 export async function fetchClubRankings(venueId: string, sport: string): Promise<RankingRow[]> {
-  const { data: games } = await supabase.from('games').select('id, courts(venue_id)').eq('sport_type', sport);
+  const { data: games } = await supabase.from('games').select('id, courts(venue_id)').eq('sport_type', sport).eq('game_type', 'competitive');
   const gameIds = ((games ?? []) as any[]).filter(g => g.courts?.venue_id === venueId).map(g => g.id);
   if (!gameIds.length) return [];
   const { data: roster } = await supabase.from('game_players').select('player_id').in('game_id', gameIds);
@@ -88,6 +89,7 @@ export interface FeedItem {
   teamA: FeedPerson[];
   teamB: FeedPerson[];
   winningTeam: 'a' | 'b' | null;
+  friendly: boolean;
 }
 
 export async function fetchFeed(): Promise<FeedItem[]> {
@@ -101,7 +103,7 @@ export async function fetchFeed(): Promise<FeedItem[]> {
   if (!results?.length) return [];
   const gameIds = results.map(r => r.game_id);
   const [{ data: games }, { data: players }] = await Promise.all([
-    supabase.from('games').select('id, sport_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
+    supabase.from('games').select('id, sport_type, game_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', gameIds),
     supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', gameIds),
   ]);
   const playerIds = [...new Set((players ?? []).map(p => p.player_id))];
@@ -128,6 +130,7 @@ export async function fetchFeed(): Promise<FeedItem[]> {
       teamA,
       teamB,
       winningTeam: !winners.length ? null : teamA.some(p => winners.includes(p.id)) ? 'a' : 'b',
+      friendly: isFriendly(game?.game_type),
     };
   });
 }

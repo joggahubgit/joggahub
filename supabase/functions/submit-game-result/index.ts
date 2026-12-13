@@ -17,6 +17,8 @@
  *      the opposite team from the original submitter, AND submits the
  *      exact same set scores.
  *      - Matches, outcome = confirmed → ratings updated for all 4 players.
+ *        Friendly games (games.game_type = 'casual') keep the winner but never
+ *        touch ratings, history or matches_played.
  *      - Matches, outcome = draw/invalid → status set accordingly, no
  *        rating change, no matches_played increment.
  *      - Scores don't match → status 'disputed', left for manual resolution.
@@ -88,7 +90,7 @@ serve(async (req) => {
 
     // ── Validate game + caller + team assignments ──
     const { data: game } = await supabase
-      .from('games').select('id, sport_type').eq('id', gameId).single();
+      .from('games').select('id, sport_type, game_type').eq('id', gameId).single();
     if (!game) throw new Error('Partida não encontrada');
     const sport = game.sport_type as string;
     if (!hasTeams(sport)) {
@@ -187,6 +189,32 @@ serve(async (req) => {
     // ── Confirmed with a real winner — compute ELO and update ratings ──
     const winnerIds = teamIds[outcome.winningTeam];
     const loserIds = teamIds[outcome.winningTeam === 'a' ? 'b' : 'a'];
+
+    // Friendly: the winner is recorded, but nobody's rating or ranking moves.
+    if (game.game_type === 'casual') {
+      await supabase.from('game_results').update({
+        status: 'confirmed',
+        winner_ids: winnerIds,
+        loser_ids: loserIds,
+        confirmed_by: callerId,
+        confirmed_at: new Date().toISOString(),
+      }).eq('id', existing.id).eq('status', 'pending');
+      await supabase.from('games').update({ status: 'completed' }).eq('id', gameId);
+
+      await supabase.from('notifications').insert(
+        playerIds.map(id => ({
+          user_id: id,
+          type: 'rating_updated', // same icon and behaviour in apps already installed
+          title: winnerIds.includes(id) ? 'Vitória confirmada!' : 'Resultado confirmado',
+          message: `O placar da sua partida amistosa de ${teamSportName(sport)} foi confirmado. Amistosa não altera o rating.`,
+          game_id: gameId,
+        })),
+      );
+
+      return new Response(JSON.stringify({ status: 'confirmed' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     const { data: ratingRows } = await supabase
       .from('player_ratings').select('player_id, rating, matches_played')

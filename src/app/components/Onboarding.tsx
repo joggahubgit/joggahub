@@ -1,16 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, ChevronRight, Camera, Loader2, Zap } from 'lucide-react';
+import { Check, ChevronRight, Camera, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { quizRating } from '@/app/lib/futevoleiQuiz';
+import { nextQuizSport, quizRating } from '@/app/lib/futevoleiQuiz';
 import { SportTabs } from './SportTabs';
-import { TEAM_SPORTS, teamSportName } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, TEAM_SPORTS, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from './LevelQuiz';
 import {
   POSITION_OPTIONS as POSITIONS, FOOT_OPTIONS, DAY_OPTIONS as DAYS, PERIOD_OPTIONS as PERIODS,
 } from '@/app/lib/profileFields';
 import { CityInput } from './CityInput';
+
+const SPORTS = TEAM_SPORTS.filter(s => ACTIVE_SPORTS.includes(s));
 
 export default function Onboarding() {
   const navigate = useNavigate();
@@ -18,16 +20,22 @@ export default function Onboarding() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState(1);
-  // The level step only exists for players without a rating yet —
+  const [sports, setSports] = useState<string[]>([]);
+  // The level step only asks about chosen sports without a rating yet —
   // once set, it can only go down (Profile → Ajustar nível) or move with matches
-  const [hasRating, setHasRating] = useState(false);
-  const TOTAL_STEPS = hasRating ? 3 : 4;
+  const [ratedSports, setRatedSports] = useState<string[]>([]);
+  const quizSports = SPORTS.filter(s => sports.includes(s) && !ratedSports.includes(s));
+  const TOTAL_STEPS = sports.length && !quizSports.length ? 3 : 4;
 
   useEffect(() => {
     if (!user) return;
-    supabase.from('player_ratings').select('player_id')
-      .eq('player_id', user.id).in('sport_type', TEAM_SPORTS).limit(1)
-      .then(({ data }) => setHasRating(!!data?.length));
+    supabase.from('player_ratings').select('sport_type')
+      .eq('player_id', user.id).in('sport_type', SPORTS)
+      .then(({ data }) => {
+        const rated = (data ?? []).map(r => r.sport_type as string);
+        setRatedSports(rated);
+        setSports(prev => [...new Set([...prev, ...rated])]);
+      });
   }, [user?.id]);
   const [saving, setSaving] = useState(false);
   const [cityValid, setCityValid] = useState(false);
@@ -48,8 +56,18 @@ export default function Onboarding() {
   const [periods, setPeriods] = useState<string[]>(profile?.availability?.periods ?? []);
 
   // Step 4 (optional — one sport here; the other one can be set in Profile)
-  const [quizSport, setQuizSport] = useState('futevolei');
-  const [quizAnswers, setQuizAnswers] = useState<QuizAnswers>(emptyQuizAnswers);
+  // One set of answers per sport, so switching tabs never loses them
+  const [quizPick, setQuizPick] = useState('');
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, QuizAnswers>>({});
+  const quizSport = quizSports.includes(quizPick) ? quizPick : quizSports[0] ?? SPORTS[0];
+  const nextSport = step === 4 ? nextQuizSport(quizSports, quizSport, quizAnswers) : null;
+  const quizDone = !!quizRating(quizAnswers[quizSport] ?? []);
+  const anyQuizDone = quizSports.some(s => quizRating(quizAnswers[s] ?? []));
+  const playsFutevolei = sports.includes('futevolei');
+
+  // Profile saved, but the level wasn't: stay here with the option to retry
+  const [levelFailed, setLevelFailed] = useState(false);
+  const profileSaved = useRef<{ firstTime: boolean } | null>(null);
 
   function toggleDay(d: string) {
     setDays(prev => prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d]);
@@ -67,7 +85,7 @@ export default function Onboarding() {
 
   function canAdvance() {
     if (step === 1) return name.trim().length > 0 && cityValid;
-    if (step === 2) return position !== '' && foot !== '';
+    if (step === 2) return sports.length > 0 && position !== '' && (!playsFutevolei || foot !== '');
     return true; // step 3 is skippable
   }
 
@@ -76,68 +94,10 @@ export default function Onboarding() {
     setSaving(true);
     setSaveError('');
     try {
-      let avatar_url = profile?.avatar_url ?? null;
+      if (!profileSaved.current && !(await saveProfile())) return;
 
-      // Upload avatar if user picked a new one
-      if (avatarFile) {
-        const ext = avatarFile.name.split('.').pop();
-        const path = `${user.id}/avatar.${ext}`;
-        const { error: upErr } = await supabase.storage
-          .from('avatars')
-          .upload(path, avatarFile, { upsert: true });
-        if (!upErr) {
-          const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path);
-          avatar_url = publicUrl;
-        }
-      }
-
-      const isFirstTime = !profile?.preferred_position;
-
-      // Save profile fields (without XP — handled separately below).
-      // update, not upsert: the row always exists (created on signup by the
-      // on_auth_user_created trigger) and profiles has no INSERT policy, so an
-      // upsert was rejected by RLS for every user — and the error was ignored.
-      const { data: savedRows, error: profileErr } = await supabase.from('profiles').update({
-        name: name.trim(),
-        location: city.trim(),
-        avatar_url,
-        preferred_position: position,
-        dominant_foot: foot || null,
-        availability: (days.length > 0 || periods.length > 0) ? { days, periods } : null,
-        onboarding_completed: true,
-      }).eq('id', user.id).select('id');
-      // No error but no row: the profile doesn't exist — nothing was saved
-      if (profileErr || !savedRows?.length) {
-        console.error('[Onboarding] profile save error:', profileErr ?? 'no profile row updated');
-        setSaveError('Não foi possível salvar seu perfil. Tente novamente.');
-        return;
-      }
-
-      // Increment XP directly in DB to avoid stale-context race condition
-      if (isFirstTime) {
-        await supabase.rpc('increment_xp', { user_id: user.id, amount: 20 });
-      }
-
-      // Self-declared starting level — only when the player has
-      // none yet (the step is hidden otherwise). declare_initial_rating also
-      // writes the baseline history point and enforces the 5.5 cap server-side.
-      // Skipped or unfinished quiz → nothing declared (first match starts at 1.5).
-      const quiz = quizRating(quizAnswers);
-      if (quiz && !hasRating) {
-        const { error: ratingErr } = await supabase.rpc('declare_initial_rating', {
-          p_sport: quizSport,
-          p_rating: quiz.rating,
-        });
-        // Profile is already saved — a failed level isn't worth blocking on
-        if (ratingErr) console.error('[Onboarding] initial rating error:', ratingErr);
-      }
-
-      // Mark onboarding as done in localStorage so ProtectedRoute doesn't
-      // redirect back while the profile context is still updating
-      localStorage.setItem(`onboarding_done_${user.id}`, '1');
-
-      await refreshProfile();
-      navigate('/home', { state: { firstLogin: isFirstTime } });
+      if (await saveLevels()) await leave();
+      else setLevelFailed(true);
     } catch (err) {
       console.error(err);
       setSaveError('Não foi possível salvar seu perfil. Tente novamente.');
@@ -146,7 +106,87 @@ export default function Onboarding() {
     }
   }
 
+  async function saveProfile(): Promise<boolean> {
+    if (!user) return false;
+    let avatar_url = profile?.avatar_url ?? null;
+
+    // Upload avatar if user picked a new one
+    if (avatarFile) {
+      const ext = avatarFile.name.split('.').pop();
+      const path = `${user.id}/avatar.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from('avatars')
+        .upload(path, avatarFile, { upsert: true });
+      if (!upErr) {
+        const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path);
+        avatar_url = publicUrl;
+      }
+    }
+
+    const isFirstTime = !profile?.preferred_position;
+
+    // Save profile fields.
+    // update, not upsert: the row always exists (created on signup by the
+    // on_auth_user_created trigger) and profiles has no INSERT policy, so an
+    // upsert was rejected by RLS for every user — and the error was ignored.
+    const { data: savedRows, error: profileErr } = await supabase.from('profiles').update({
+      name: name.trim(),
+      location: city.trim(),
+      avatar_url,
+      preferred_position: position,
+      dominant_foot: (playsFutevolei ? foot : profile?.dominant_foot) || null,
+      availability: (days.length > 0 || periods.length > 0) ? { days, periods } : null,
+      onboarding_completed: true,
+    }).eq('id', user.id).select('id');
+    // No error but no row: the profile doesn't exist — nothing was saved
+    if (profileErr || !savedRows?.length) {
+      console.error('[Onboarding] profile save error:', profileErr ?? 'no profile row updated');
+      setSaveError('Não foi possível salvar seu perfil. Tente novamente.');
+      return false;
+    }
+    profileSaved.current = { firstTime: isFirstTime };
+    return true;
+  }
+
+  // Self-declared starting level, one per answered quiz — only for sports
+  // without a rating yet. declare_initial_rating also writes the baseline
+  // history point and enforces the 5.5 cap server-side. Skipped or unfinished
+  // quiz → nothing declared (first match starts at 1.5).
+  // Returns false if any level could not be saved.
+  async function saveLevels(): Promise<boolean> {
+    const saved: string[] = [];
+    let ok = true;
+    for (const s of quizSports) {
+      const quiz = quizRating(quizAnswers[s] ?? []);
+      if (!quiz) continue;
+      const { error } = await supabase.rpc('declare_initial_rating', { p_sport: s, p_rating: quiz.rating });
+      if (!error || error.message?.includes('já foi definido')) {
+        saved.push(s);
+      } else {
+        console.error('[Onboarding] initial rating error:', error);
+        ok = false;
+      }
+    }
+    // Some saved, some not: a retry only sends the ones left
+    if (!ok) setRatedSports(prev => [...prev, ...saved]);
+    return ok;
+  }
+
+  async function leave() {
+    if (!user) return;
+    // Mark onboarding as done in localStorage so ProtectedRoute doesn't
+    // redirect back while the profile context is still updating
+    localStorage.setItem(`onboarding_done_${user.id}`, '1');
+
+    await refreshProfile();
+    navigate('/home', { state: { firstLogin: !!profileSaved.current?.firstTime } });
+  }
+
   async function handleNext() {
+    if (nextSport && !levelFailed) {
+      setQuizPick(nextSport);
+      return;
+    }
     if (step < TOTAL_STEPS) {
       setStep(s => s + 1);
     } else {
@@ -238,6 +278,35 @@ export default function Onboarding() {
               <p className="text-gray-500 mt-1">Essas informações aparecem no seu perfil</p>
             </div>
 
+            {/* Sports */}
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">O que você joga?</label>
+              <p className="text-xs text-gray-400 mb-3">Pode marcar mais de um</p>
+              <div className="grid grid-cols-2 gap-2">
+                {SPORTS.map(s => {
+                  const on = sports.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setSports(prev => on ? prev.filter(x => x !== s) : [...prev, s])}
+                      className={`flex items-center justify-between px-4 py-3.5 rounded-xl border-2 transition-all ${
+                        on ? 'border-violet-600 bg-violet-50' : 'border-gray-200 hover:border-violet-200'
+                      }`}
+                    >
+                      <span className="text-sm font-semibold text-gray-700">{teamSportLabel(s)}</span>
+                      {on && (
+                        <span className="w-5 h-5 bg-violet-600 rounded-full flex items-center justify-center">
+                          <Check className="w-3 h-3 text-white" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Position */}
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-3">Sua posição</label>
@@ -264,8 +333,8 @@ export default function Onboarding() {
               </div>
             </div>
 
-            {/* Dominant foot */}
-            <div>
+            {/* Dominant foot — only matters in futevôlei */}
+            {playsFutevolei && <div>
               <label className="block text-sm font-semibold text-gray-700 mb-3">Pé dominante</label>
               <div className="flex gap-2">
                 {FOOT_OPTIONS.map(f => (
@@ -283,7 +352,7 @@ export default function Onboarding() {
                   </button>
                 ))}
               </div>
-            </div>
+            </div>}
           </div>
         )}
 
@@ -342,14 +411,6 @@ export default function Onboarding() {
                 ))}
               </div>
             </div>
-
-            {/* XP hint */}
-            <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mt-auto">
-              <Zap className="w-5 h-5 text-amber-500 flex-shrink-0" />
-              <p className="text-sm text-amber-800">
-                <strong>+20 XP</strong> por completar seu perfil — você começa na frente!
-              </p>
-            </div>
           </div>
         )}
 
@@ -359,13 +420,24 @@ export default function Onboarding() {
             <div>
               <h2 className="text-2xl font-bold text-gray-900">Qual seu nível no {teamSportName(quizSport)}?</h2>
               <p className="text-gray-500 mt-1">
-                5 perguntas rápidas pra começar sua pontuação num lugar justo — ela se ajusta sozinha conforme você joga. Pode pular se não joga.
+                5 perguntas rápidas pra começar sua pontuação num lugar justo — ela se ajusta sozinha conforme você joga. Se pular, você começa em 1,5 e pode definir depois no perfil, até a primeira partida competitiva.
               </p>
             </div>
 
-            <SportTabs value={quizSport} onChange={s => { setQuizSport(s); setQuizAnswers(emptyQuizAnswers()); }} />
-            <LevelQuiz key={quizSport} sport={quizSport} answers={quizAnswers} onChange={setQuizAnswers} />
+            {quizSports.length > 1 && <SportTabs value={quizSport} onChange={setQuizPick} options={quizSports} />}
+            <LevelQuiz
+              key={quizSport}
+              sport={quizSport}
+              answers={quizAnswers[quizSport] ?? emptyQuizAnswers()}
+              onChange={a => setQuizAnswers(prev => ({ ...prev, [quizSport]: a }))}
+            />
           </div>
+        )}
+
+        {levelFailed && !saving && (
+          <p role="alert" className="mt-8 -mb-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+            Seu perfil foi salvo, mas não conseguimos salvar seu nível. Tente de novo ou continue e defina depois no seu perfil.
+          </p>
         )}
 
         {saveError && (
@@ -380,13 +452,27 @@ export default function Onboarding() {
         >
           {saving
             ? <><Loader2 className="w-5 h-5 animate-spin" /> Salvando...</>
-            : step === TOTAL_STEPS
-              ? step === 4 && !quizRating(quizAnswers)
-                ? <><Zap className="w-5 h-5" /> Pular e finalizar (+20 XP)</>
-                : <><Zap className="w-5 h-5" /> Finalizar e ganhar 20 XP</>
-              : <><span>Continuar</span><ChevronRight className="w-5 h-5" /></>
+            : levelFailed
+              ? <span>Tentar de novo</span>
+              : nextSport
+                ? <><span>Responder {teamSportName(nextSport)}</span><ChevronRight className="w-5 h-5" /></>
+                : step === TOTAL_STEPS
+                  ? step === 4 && !quizDone
+                    ? <><Check className="w-5 h-5" /> {anyQuizDone ? `Pular ${teamSportName(quizSport)} e finalizar` : 'Pular e finalizar'}</>
+                    : <><Check className="w-5 h-5" /> Finalizar</>
+                  : <><span>Continuar</span><ChevronRight className="w-5 h-5" /></>
           }
         </button>
+
+        {!saving && (levelFailed || nextSport) && (
+          <button
+            type="button"
+            onClick={levelFailed ? leave : handleFinish}
+            className="w-full py-3 mt-2 text-sm font-semibold text-gray-500"
+          >
+            {levelFailed ? 'Continuar sem o nível' : `Finalizar sem responder ${teamSportName(nextSport)}`}
+          </button>
+        )}
       </div>
     </div>
   );

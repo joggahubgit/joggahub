@@ -2,12 +2,12 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, CalendarDays, ChevronRight, Clock, CreditCard, Lock, MapPin, Shield, Users } from 'lucide-react-native';
+import { ArrowLeft, CalendarDays, ChevronRight, Clock, CreditCard, Lock, MapPin, Shield, Trophy, Users } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/Text';
 import { calcFees, startCheckout } from '@/features/payments/checkout';
 import { ScheduledHoldNotice } from '@/features/payments/scheduled';
-import { formatBRL, getMaxPlayersForSport, getMinPlayersForSport, wallMs, wallNowMs } from '@/lib/shared';
+import { GAME_TYPE_HINT, formatBRL, gameTypeLabel, getMaxPlayersForSport, getMinPlayersForSport, wallMs, wallNowMs, type GameType } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
 
 type Params = {
@@ -22,6 +22,7 @@ type Params = {
   price: string; // court price for the session
   maxPlayers: string;
   payMode: 'split' | 'full';
+  gameType: GameType;
 };
 
 const formatDate = (iso: string) =>
@@ -77,7 +78,7 @@ export default function PrivateGameReview() {
     try {
       await startCheckout(
         'create-slot-checkout-session',
-        { slotId: p.slotId, courtId: p.courtId, durationMins, maxPlayers: players, payMode: p.payMode },
+        { slotId: p.slotId, courtId: p.courtId, durationMins, maxPlayers: players, payMode: p.payMode, gameType: p.gameType },
         {
           mode: 'private_game',
           courtName: p.courtName,
@@ -137,6 +138,12 @@ export default function PrivateGameReview() {
                     {p.time}
                     {p.endTime ? ` – ${p.endTime}` : ''}
                   </Text>
+                </Row>
+              )}
+              {!!p.gameType && (
+                <Row icon={<Trophy size={16} color={palette.violet['600']} />}>
+                  <Text className="text-sm font-semibold text-gray-800">{gameTypeLabel(p.gameType)}</Text>
+                  <Text className="text-xs text-gray-400 mt-0.5">{GAME_TYPE_HINT[p.gameType]}</Text>
                 </Row>
               )}
               <Row icon={<Users size={16} color={palette.violet['600']} />}>

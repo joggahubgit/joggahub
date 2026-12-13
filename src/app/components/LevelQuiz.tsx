@@ -2,7 +2,7 @@
 // time, then the resulting starting level. Used in onboarding and Profile.
 import { useState } from 'react';
 import { Check, ChevronLeft, RotateCcw } from 'lucide-react';
-import { FUTEVOLEI_QUIZ, formatLevel, levelCategory, quizFor, quizRating } from '@/app/lib/futevoleiQuiz';
+import { FUTEVOLEI_QUIZ, LEVEL_SPEED_HINT, formatLevel, levelCategory, quizFor, quizRating } from '@/app/lib/futevoleiQuiz';
 
 export type QuizAnswers = (number | null)[];
 export const emptyQuizAnswers = (): QuizAnswers => FUTEVOLEI_QUIZ.map(() => null);
@@ -39,7 +39,7 @@ export function LevelQuiz({ sport = 'futevolei', answers, onChange, onConfirm, c
           <p className="text-base font-semibold mt-1">{levelCategory(result.rating)}</p>
         </div>
         <p className="text-sm text-gray-500 text-center px-2">
-          Ele se ajusta sozinho conforme você joga — mais rápido nas primeiras 10 partidas.
+          {LEVEL_SPEED_HINT}
         </p>
         {onConfirm && (
           <button

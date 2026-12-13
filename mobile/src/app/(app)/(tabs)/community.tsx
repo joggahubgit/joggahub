@@ -13,9 +13,11 @@ import { Text } from '@/components/ui/Text';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ComingSoonBanner } from '@/components/ui/ComingSoonBanner';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { GameTypeTag } from '@/components/GameType';
 import { SportTabs } from '@/components/SportTabs';
 import { fetchClubRankings, fetchFeed, fetchMyVenues, fetchRankings, type FeedPerson, type RankingRow } from '@/features/community/api';
-import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, teamSportLabel, teamSportName } from '@/lib/shared';
+import { fetchRatings } from '@/features/profile/api';
+import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, matchesToRanking, matchesToRankingText, teamSportLabel, teamSportName } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
 type Tab = 'feed' | 'ranking' | 'messages';
@@ -149,6 +151,9 @@ export default function Community() {
   const rankings = useQuery({ queryKey: ['rankings', sport], queryFn: () => fetchRankings(sport) });
   const venues = useQuery({ queryKey: ['myVenues', userId, sport], queryFn: () => fetchMyVenues(userId, sport) });
   const feed = useQuery({ queryKey: ['feed'], queryFn: fetchFeed });
+  const myRatings = useQuery({ queryKey: ['ratings', userId], queryFn: () => fetchRatings(userId) });
+  // My confirmed competitive matches in this sport (null = still loading)
+  const myMatches = myRatings.data ? (myRatings.data.find(r => r.sport_type === sport)?.matches_played ?? 0) : null;
 
   const all = useMemo(() => rankings.data ?? [], [rankings.data]);
   const cityOptions = useMemo(() => [...new Set(all.map(r => r.location).filter(Boolean) as string[])].sort(), [all]);
@@ -171,6 +176,7 @@ export default function Community() {
     rankings.refetch();
     venues.refetch();
     feed.refetch();
+    myRatings.refetch();
     if (scope === 'clube') club.refetch();
   };
 
@@ -215,6 +221,7 @@ export default function Community() {
                       {item.venueName}
                       {item.date ? ` · ${feedDate(item.date)}` : ''}
                     </Text>
+                    {item.friendly && <GameTypeTag gameType="casual" />}
                   </View>
                   <View className="flex-row items-center gap-3">
                     <TeamBox team={item.teamA} winner={item.winningTeam === 'a'} />
@@ -264,17 +271,32 @@ export default function Community() {
                 (venues.isPending ? null : !venues.data?.length ? (
                   <Text className="text-sm text-gray-400 mt-3">Você ainda não jogou {teamSportName(sport)} em nenhum clube.</Text>
                 ) : (
-                  <>
-                    <SelectField label="Clube" value={selectedVenueId} options={venues.data.map(v => ({ value: v.id, label: v.name }))} onChange={setVenuePick} />
-                    <Text className="text-[12px] text-gray-400 mt-2">Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas de {teamSportName(sport)} confirmadas.</Text>
-                  </>
+                  <SelectField label="Clube" value={selectedVenueId} options={venues.data.map(v => ({ value: v.id, label: v.name }))} onChange={setVenuePick} />
                 ))}
+
+              <Text className="text-[12px] text-gray-400 mt-3">
+                Só aparecem jogadores com {PROVISIONAL_MATCHES_THRESHOLD}+ partidas competitivas de {teamSportName(sport)} confirmadas.
+              </Text>
+
+              {myMatches !== null && matchesToRanking(myMatches) > 0 && (
+                <View className="mt-3 bg-violet-50 border border-violet-100 rounded-xl p-4">
+                  <Text className="text-sm font-semibold text-violet-900">{matchesToRankingText(matchesToRanking(myMatches), teamSportName(sport))}</Text>
+                  <View className="flex-row items-center gap-3 mt-2">
+                    <View className="flex-1 h-1.5 bg-violet-200 rounded-full overflow-hidden">
+                      <View className="h-full bg-violet-600 rounded-full" style={{ width: `${(myMatches / PROVISIONAL_MATCHES_THRESHOLD) * 100}%` }} />
+                    </View>
+                    <Text className="text-xs font-semibold text-violet-700">
+                      {myMatches}/{PROVISIONAL_MATCHES_THRESHOLD}
+                    </Text>
+                  </View>
+                </View>
+              )}
             </View>
 
             {loading ? (
               <Text className="px-6 text-sm text-gray-400">Carregando...</Text>
             ) : active.length === 0 ? (
-              <Text className="px-6 text-sm text-gray-500">{scope === 'clube' && !venues.data?.length ? '' : 'Nenhum jogador encontrado nesse recorte.'}</Text>
+              <Text className="px-6 text-sm text-gray-500">{scope === 'clube' && !venues.data?.length ? '' : 'Ainda ninguém chegou ao ranking aqui.'}</Text>
             ) : (
               <View key={listKey}>
                 {active.length >= 3 && (
@@ -297,16 +319,9 @@ export default function Community() {
                         <Text className="text-lg font-bold text-gray-400 w-8 text-center">{player.position}°</Text>
                         <AvatarCircle name={player.name} url={player.avatarUrl} size={48} text="text-lg" border={false} />
                         <View className="flex-1">
-                          <View className="flex-row items-center gap-1.5">
-                            <Text className="font-semibold text-gray-900 text-base flex-shrink" numberOfLines={1}>
-                              {player.name}
-                            </Text>
-                            {player.matches_played < PROVISIONAL_MATCHES_THRESHOLD && (
-                              <View className="bg-amber-100 px-1 py-0.5 rounded">
-                                <Text className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Provisório</Text>
-                              </View>
-                            )}
-                          </View>
+                          <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
+                            {player.name}
+                          </Text>
                           <Text className="text-sm text-gray-600">{player.matches_played} partidas</Text>
                         </View>
                         <View className="items-end">

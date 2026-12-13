@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Search, Users } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
 import { VioletHeader } from '@/components/ui/PageHeader';
 import { fetchOpenGames, type OpenGame } from '@/features/games/api';
 import { wallDate, wallTime } from '@/lib/shared';
@@ -41,6 +42,7 @@ function GameRow({ game }: { game: OpenGame }) {
         <Text className="text-sm text-gray-600">
           {wallDate(game.scheduledAt, { weekday: 'short', day: 'numeric', month: 'short' })} · {wallTime(game.scheduledAt)}
         </Text>
+        <GameTypeTag gameType={game.gameType} />
       </View>
 
       <View className="flex-row items-center justify-between">

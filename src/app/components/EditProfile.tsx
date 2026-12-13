@@ -205,8 +205,8 @@ function GameSection({ profile, save, highlight }: { profile: Profile; save: Sav
   const dirty = position !== (profile.preferred_position ?? '') || foot !== (profile.dominant_foot ?? '');
 
   return (
-    <Section id="jogo" title="Como você joga" highlight={highlight} dirty={dirty} canSave={!!position && !!foot}
-      onSave={() => save({ preferred_position: position, dominant_foot: foot as Profile['dominant_foot'] })}>
+    <Section id="jogo" title="Como você joga" highlight={highlight} dirty={dirty} canSave={!!position}
+      onSave={() => save({ preferred_position: position, dominant_foot: (foot || null) as Profile['dominant_foot'] })}>
       <p className="text-xs font-semibold text-gray-500 mb-2">Posição</p>
       <div className="grid grid-cols-3 gap-2">
         {POSITION_OPTIONS.map(p => (
@@ -216,7 +216,7 @@ function GameSection({ profile, save, highlight }: { profile: Profile; save: Sav
           </OptionButton>
         ))}
       </div>
-      <p className="text-xs font-semibold text-gray-500 mt-4 mb-2">Pé dominante</p>
+      <p className="text-xs font-semibold text-gray-500 mt-4 mb-2">Pé dominante (futevôlei, opcional)</p>
       <div className="grid grid-cols-3 gap-2">
         {FOOT_OPTIONS.map(f => (
           <OptionButton key={f.value} selected={foot === f.value} onClick={() => setFoot(f.value)} className="flex flex-col items-center gap-1 p-3">

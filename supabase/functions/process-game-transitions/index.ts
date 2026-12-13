@@ -767,7 +767,7 @@ serve(async (req) => {
       for (const gr of pendingResults ?? []) {
         try {
           const { data: resultGame } = await supabase
-            .from('games').select('sport_type').eq('id', gr.game_id).single();
+            .from('games').select('sport_type, game_type').eq('id', gr.game_id).single();
           if (!resultGame) {
             results.errors.push(`auto-confirm result ${gr.id}: game not found`);
             continue;
@@ -799,6 +799,30 @@ serve(async (req) => {
           const winnerIds = teamIds[outcome.winningTeam];
           const loserIds = teamIds[outcome.winningTeam === 'a' ? 'b' : 'a'];
           const playerIds = [...winnerIds, ...loserIds];
+
+          // Friendly: the winner is recorded, but nobody's rating or ranking moves.
+          if (resultGame.game_type === 'casual') {
+            await supabase.from('game_results').update({
+              status: 'confirmed',
+              winner_ids: winnerIds,
+              loser_ids: loserIds,
+              confirmed_at: new Date().toISOString(),
+            }).eq('id', gr.id).eq('status', 'pending'); // idempotent guard
+            await supabase.from('games').update({ status: 'completed' }).eq('id', gr.game_id);
+
+            await supabase.from('notifications').insert(
+              playerIds.map(pid => ({
+                user_id: pid,
+                type: 'rating_updated', // same icon and behaviour in apps already installed
+                title: 'Resultado confirmado automaticamente',
+                message: `O time adversário não confirmou em ${RESULT_CONFIRM_TIMEOUT_HOURS}h, então o placar da sua partida amistosa de ${teamSportName(sport)} foi aceito. Amistosa não altera o rating.`,
+                game_id: gr.game_id,
+              })),
+            );
+
+            results.autoConfirmedResults.push(gr.id);
+            continue;
+          }
 
           const { data: ratingRows } = await supabase
             .from('player_ratings').select('player_id, rating, matches_played')
