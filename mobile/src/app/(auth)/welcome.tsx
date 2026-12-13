@@ -9,7 +9,7 @@ import { Text } from '@/components/ui/Text';
 import palette from '../../../tailwind.palette';
 
 const FEATURES = [
-  { Icon: MapPin, title: 'Quadras perto de você', desc: 'Mais de 500 quadras disponíveis' },
+  { Icon: MapPin, title: 'Quadras perto de você', desc: 'Reserve sua quadra em poucos toques' },
   { Icon: Users, title: 'Comunidade ativa', desc: 'Conecte-se com jogadores' },
   { Icon: Trophy, title: 'Competições', desc: 'Participe de campeonatos' },
 ];
