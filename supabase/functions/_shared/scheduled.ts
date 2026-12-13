@@ -148,10 +148,15 @@ export async function attachHold(db: Db, sp: ScheduledPayment, piId: string, fro
   return true;
 }
 
-async function freeSlots(db: Db, game: { id: string; slot_id: string | null; court_id: string; scheduled_at: string; scheduled_end_at: string | null }) {
+/** Libera todos os horários da partida (do início ao fim), sem soltar os de outra partida ativa. */
+export async function freeSlots(db: Db, game: { id: string; slot_id: string | null; court_id: string; scheduled_at: string; scheduled_end_at: string | null }) {
   if (!game.slot_id) return;
+  if (!game.scheduled_end_at) {
+    await db.from('slots').update({ is_available: true }).eq('id', game.slot_id);
+    return;
+  }
   const start = game.scheduled_at.substring(0, 19);
-  const end = (game.scheduled_end_at ?? game.scheduled_at).substring(0, 19);
+  const end = game.scheduled_end_at.substring(0, 19);
   const { data: rangeSlots } = await db.from('slots').select('id, start_time')
     .eq('court_id', game.court_id).gte('start_time', start).lt('start_time', end);
   // Nunca libera horário de outra partida ativa no mesmo intervalo
@@ -227,7 +232,7 @@ export async function cancelTarget(stripe: Stripe, db: Db, sp: ScheduledPayment)
     await db.from('game_players').delete().eq('game_id', g.id).eq('player_id', who);
     if (!next) {
       await db.from('games').update({ status: 'cancelled', is_open: false }).eq('id', g.id).in('status', ACTIVE_GAME);
-      if (g.slot_id) await db.from('slots').update({ is_available: true }).eq('id', g.slot_id);
+      await freeSlots(db, g);
       return 'Uma partida aberta foi cancelada e o horário liberado: o pagamento do organizador não foi concluído.';
     }
     await db.from('games').update({ organizer_id: next.player_id, stripe_session_id: null, organizer_payment_intent_id: null }).eq('id', g.id);

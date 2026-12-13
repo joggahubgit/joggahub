@@ -198,10 +198,10 @@ async function playerName(db: Db, userId: string) {
 
 async function gameBySession(db: Db, sessionId: string) {
   const { data } = await db.from('games')
-    .select('id, slot_id, booking_id')
+    .select('id, slot_id, booking_id, status')
     .eq('stripe_session_id', sessionId)
     .maybeSingle();
-  return data as { id: string; slot_id: string | null; booking_id: string | null } | null;
+  return data as { id: string; slot_id: string | null; booking_id: string | null; status: string } | null;
 }
 
 async function ensurePlayer(db: Db, row: Record<string, unknown>) {
@@ -352,6 +352,11 @@ async function fulfillOrganizer(db: Db, session: Stripe.Checkout.Session, md: Md
       game_id: existing.id, player_id: userId, player_name: await playerName(db, userId), paid: true,
       ...(hasTeams(sport) ? { team: 'a' } : {}),
     });
+    // Resume after a crash between creating the game and blocking its slots.
+    if (['scheduled', 'confirmed_booking'].includes(existing.status) && existing.slot_id) {
+      const { data: s } = await db.from('slots').select('start_time').eq('id', existing.slot_id).maybeSingle();
+      if (s) await blockSessionSlots(db, md.courtId, wallStart(s.start_time), Number(md.durationMins));
+    }
     return { gameId: existing.id, bookingId: null, slotId: existing.slot_id };
   }
 
@@ -361,6 +366,11 @@ async function fulfillOrganizer(db: Db, session: Stripe.Checkout.Session, md: Md
     throw new UserError('Este horário acabou de ser reservado por outra pessoa.');
   }
   const startWall = wallStart(slot.start_time);
+  // The whole session must still be free, not only its first 30 minutes.
+  const { data: taken } = await db.from('slots').select('id')
+    .eq('court_id', md.courtId).eq('is_available', false)
+    .gte('start_time', startWall).lt('start_time', wallAddMinutes(startWall, Number(md.durationMins)));
+  if (taken?.length) throw new UserError('Parte deste horário acabou de ser reservada por outra pessoa.');
 
   const { data: game, error } = await db.from('games').insert({
     organizer_id: userId,
@@ -382,8 +392,8 @@ async function fulfillOrganizer(db: Db, session: Stripe.Checkout.Session, md: Md
   }).select('id').single();
   if (error) throw new Error(`games: ${error.message}`);
 
-  // Same as before: the open game blocks its start slot.
-  await db.from('slots').update({ is_available: false }).eq('id', slot.id);
+  // Same as a private booking: every slot until the end of the game is taken.
+  await blockSessionSlots(db, md.courtId, startWall, Number(md.durationMins));
 
   await ensurePlayer(db, {
     game_id: game.id, player_id: userId, player_name: await playerName(db, userId), paid: true,

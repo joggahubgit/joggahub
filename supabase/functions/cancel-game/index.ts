@@ -1,5 +1,6 @@
 import { recordClubRefundFee } from '../_shared/clubFee.ts';
 import { wallMs, wallNowMs } from '../_shared/checkout.ts';
+import { freeSlots } from '../_shared/scheduled.ts';
 import Stripe from 'https://esm.sh/stripe@14.21.0';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -293,17 +294,13 @@ serve(async (req) => {
         .eq('id', bookingId);
     }
 
-    // Free up the slot (and all consecutive slots blocked for this session)
-    if (slotId) {
-      if (game?.scheduled_end_at && slotData?.start_time) {
-        await supabase.from('slots')
-          .update({ is_available: true })
-          .eq('court_id', slotData.court_id)
-          .gte('start_time', slotData.start_time.substring(0, 19))
-          .lt('start_time', game.scheduled_end_at.substring(0, 19));
-      } else {
-        await supabase.from('slots').update({ is_available: true }).eq('id', slotId);
-      }
+    // Free up the slot and all consecutive slots blocked for this session,
+    // except the ones that belong to another live game
+    if (slotId && slotData) {
+      await freeSlots(supabase, {
+        id: gameId, slot_id: slotId, court_id: slotData.court_id,
+        scheduled_at: slotData.start_time, scheduled_end_at: game?.scheduled_end_at ?? null,
+      });
     }
 
     // Notify players (the private-game organizer gets their own message below)

@@ -30,6 +30,16 @@ describe('buildBlocks', () => {
     expect(blocks[0]).toMatchObject({ kind: 'booking', start: 12 * 60, end: 13 * 60 });
   });
 
+  it('draws an open game as one block: the slots it locks are not "blocked"', () => {
+    const blocks = buildBlocks([
+      slot('12:30', '13:00', { is_available: false, game: { id: 'g', is_open: true, current_players: 1, max_players: 4, scheduled_end_at: `${DAY}T14:00:00+00:00` } as GridSlot['game'] }),
+      slot('13:00', '13:30', { is_available: false }),
+      slot('13:30', '14:00', { is_available: false }),
+      slot('14:00', '14:30'),
+    ]);
+    expect(blocks).toEqual([expect.objectContaining({ kind: 'open_game', start: 12 * 60 + 30, end: 14 * 60 })]);
+  });
+
   it('merges consecutive blocked slots that are not part of a booking', () => {
     const blocks = buildBlocks([
       slot('15:00', '15:30', { is_available: false }),
