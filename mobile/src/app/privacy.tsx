@@ -11,7 +11,7 @@ import palette from '../../tailwind.palette';
 
 const DATA_COLLECTED = [
   { Icon: Lock, title: 'Dados Pessoais', items: ['Nome completo', 'E-mail', 'Telefone', 'Data de nascimento', 'CPF (para pagamentos)'] },
-  { Icon: Database, title: 'Dados de Uso', items: ['Histórico de jogos', 'Estatísticas de desempenho', 'Preferências de quadras', 'Interações no app'] },
+  { Icon: Database, title: 'Dados de Uso', items: ['Histórico de jogos', 'Estatísticas de desempenho', 'Preferências de quadras', 'Interações no app', 'Localização, só se você permitir: ordena jogos e clubes no seu aparelho e preenche sua cidade'] },
   { Icon: Share2, title: 'Dados de Pagamento', items: ['Informações de cartão (criptografadas)', 'Histórico de transações', 'Métodos de pagamento'] },
 ];
 

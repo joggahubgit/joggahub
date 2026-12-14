@@ -10,6 +10,7 @@ import { VenueProfile } from './components/VenueProfile';
 import { GestorNotifications } from './components/GestorNotifications';
 import { ClassesPanel } from './components/ClassesPanel';
 import { CLASSES_ENABLED } from '@/app/lib/features';
+import { geocodeAddress } from '@/app/lib/geocode';
 
 type Tab = 'calendar' | 'bookings' | 'classes' | 'revenue' | 'settings';
 
@@ -37,6 +38,19 @@ export default function GestorApp() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Posição do clube no mapa, a partir do endereço: os jogadores veem primeiro os clubes
+  // mais perto. Trocar o endereço limpa a posição (no banco), e ela é achada de novo aqui.
+  useEffect(() => {
+    if (!venue?.id || !venue.address || venue.lat != null) return;
+    let cancelled = false;
+    geocodeAddress(venue.address, venue.city ?? '').then(async c => {
+      if (!c || cancelled) return;
+      const { error } = await supabase.from('venues').update(c).eq('id', venue.id);
+      if (!error && !cancelled) setVenue((v: any) => (v?.id === venue.id ? { ...v, ...c } : v));
+    });
+    return () => { cancelled = true; };
+  }, [venue?.id, venue?.address, venue?.city, venue?.lat]);
 
   async function loadVenue(userId: string) {
     const { data } = await supabase.from('venues').select('*').eq('admin_id', userId).single();

@@ -9,8 +9,9 @@ import { formatBRL } from '../../lib/classSchedule';
 import { ACTIVE_SPORTS } from '../../lib/gameConfig';
 import { wallDate, wallTime } from '../../lib/wallClock';
 import { SportStrip } from '../SportTag';
+import { toCoords, type VenuePlace } from '../../lib/nearby';
 
-export interface DayUseCard {
+export interface DayUseCard extends VenuePlace {
   id: string;
   title: string;
   sport: string;
@@ -35,7 +36,7 @@ export const SPORT_LABELS: Record<string, string> = { football: 'Society', socie
 export async function fetchOpenDayUses(opts: { courtId?: string; date?: string } = {}): Promise<DayUseCard[]> {
   if (!CLASSES_ENABLED) return [];
   let q = supabase.from('classes')
-    .select('id, title, sport_type, capacity, enrolled_count, price, court_id, start_date, venues!inner(name, is_public), courts(name), class_sessions(starts_at, ends_at)')
+    .select('id, title, sport_type, capacity, enrolled_count, price, court_id, start_date, venues!inner(id, name, city, lat, lng, is_public), courts(name), class_sessions(starts_at, ends_at)')
     .eq('kind', 'day_use').eq('status', 'active').eq('venues.is_public', true).in('sport_type', ACTIVE_SPORTS);
   if (opts.courtId) q = q.eq('court_id', opts.courtId);
   if (opts.date) q = q.eq('start_date', opts.date);
@@ -49,6 +50,7 @@ export async function fetchOpenDayUses(opts: { courtId?: string; date?: string }
       return s && {
         id: c.id, title: c.title, sport: c.sport_type,
         venueName: c.venues?.name ?? '', courtName: c.courts?.name ?? '', courtId: c.court_id,
+        venueId: c.venues?.id ?? '', venueCity: c.venues?.city ?? '', venueCoords: toCoords(c.venues?.lat, c.venues?.lng),
         startsAt: s.starts_at, endsAt: s.ends_at,
         capacity: c.capacity, enrolled: c.enrolled_count, price: Number(c.price),
       };
@@ -69,7 +71,7 @@ export function useOpenDayUses(opts: { courtId?: string; date?: string } = {}) {
 }
 
 /** Card no mesmo estilo dos jogos abertos, com o selo "Partida aberta · Day use". */
-export function DayUseListCard({ d, compact }: { d: DayUseCard; compact?: boolean }) {
+export function DayUseListCard({ d, compact, distance }: { d: DayUseCard; compact?: boolean; distance?: string }) {
   const navigate = useNavigate();
   const left = d.capacity - d.enrolled;
   return (
@@ -80,7 +82,10 @@ export function DayUseListCard({ d, compact }: { d: DayUseCard; compact?: boolea
       <div className="flex items-start justify-between mb-3">
         <div className="min-w-0">
           <p className="font-bold text-gray-900 truncate">{d.venueName}</p>
-          <p className="text-sm text-gray-500 truncate">{d.courtName}</p>
+          <p className="flex text-sm text-gray-500">
+            <span className="truncate">{d.courtName}</span>
+            {distance && <span className="flex-shrink-0 whitespace-pre"> · {distance}</span>}
+          </p>
         </div>
         <div className="text-right flex-shrink-0 ml-2">
           <p className="text-xl font-bold text-sky-600">{formatBRL(d.price)}</p>

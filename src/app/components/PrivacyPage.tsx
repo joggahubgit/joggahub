@@ -6,7 +6,7 @@ export default function PrivacyPage() {
 
   const dataCollected = [
     { icon: Lock, title: 'Dados Pessoais', items: ['Nome completo', 'E-mail', 'Telefone', 'Data de nascimento', 'CPF (para pagamentos)'] },
-    { icon: Database, title: 'Dados de Uso', items: ['Histórico de jogos', 'Estatísticas de desempenho', 'Preferências de quadras', 'Interações no app'] },
+    { icon: Database, title: 'Dados de Uso', items: ['Histórico de jogos', 'Estatísticas de desempenho', 'Preferências de quadras', 'Interações no app', 'Localização, só se você permitir: ordena jogos e clubes no seu aparelho e preenche sua cidade'] },
     { icon: Share2, title: 'Dados de Pagamento', items: ['Informações de cartão (criptografadas)', 'Histórico de transações', 'Métodos de pagamento'] }
   ];
 

@@ -1,6 +1,6 @@
 /** Home-screen queries not covered by games/api.ts, ported from Home.tsx (web). */
 import { supabase } from '@/lib/supabase';
-import { ACTIVE_SPORTS, courtSports, wallNowIso } from '@/lib/shared';
+import { ACTIVE_SPORTS, courtSports, toCoords, wallNowIso, type VenuePlace } from '@/lib/shared';
 
 export interface UpcomingBooking {
   id: string;
@@ -75,7 +75,7 @@ export async function fetchUpcomingBookings(userId: string): Promise<UpcomingBoo
     .slice(0, 5);
 }
 
-export interface VenueCard {
+export interface VenueCard extends VenuePlace {
   id: string;
   name: string;
   city: string;
@@ -89,7 +89,7 @@ const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1624880357913-a8539238
 
 /** Clubs with at least one active court (mirrors Home.fetchVenues). */
 export async function fetchVenueCards(): Promise<VenueCard[]> {
-  const { data: venues, error } = await supabase.from('venues').select('id, name, city, address').eq('is_public', true);
+  const { data: venues, error } = await supabase.from('venues').select('id, name, city, address, lat, lng').eq('is_public', true);
   if (error) throw error;
   if (!venues?.length) return [];
   const { data: courts } = await supabase
@@ -112,6 +112,9 @@ export async function fetchVenueCards(): Promise<VenueCard[]> {
         image: list.find(c => c.images?.length)?.images?.[0] ?? FALLBACK_IMAGE,
         firstCourtId: list[0]?.id ?? null,
         courtCount: list.length,
+        venueId: v.id,
+        venueCity: v.city ?? '',
+        venueCoords: toCoords(v.lat, v.lng),
       };
     });
 }

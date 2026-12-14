@@ -5,7 +5,7 @@
  * the backend (cron / edge functions).
  */
 import { supabase } from '@/lib/supabase';
-import { ACTIVE_SPORTS, CAPTURE_CUTOFF_HOURS, gameSport, getMinPlayersForSport, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs, wallNowIso } from '@/lib/shared';
+import { ACTIVE_SPORTS, CAPTURE_CUTOFF_HOURS, gameSport, getMinPlayersForSport, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, toCoords, wallMs, wallNowMs, wallNowIso, type VenuePlace } from '@/lib/shared';
 
 const ACTIVE = ['scheduled', 'confirmed_booking'];
 
@@ -24,7 +24,7 @@ async function courtsAndVenues(courtIds: string[]) {
   const venueIds = unique((courts ?? []).map(c => c.venue_id));
   let venues: Row[] = [];
   if (venueIds.length) {
-    const { data, error: vErr } = await supabase.from('venues').select('id, name, address, city').in('id', venueIds);
+    const { data, error: vErr } = await supabase.from('venues').select('id, name, address, city, lat, lng').in('id', venueIds);
     if (vErr) throw vErr;
     venues = data ?? [];
   }
@@ -119,7 +119,7 @@ export async function fetchUpcomingGames(userId: string): Promise<UpcomingGame[]
   });
 }
 
-export interface OpenGame {
+export interface OpenGame extends VenuePlace {
   id: string;
   courtName: string;
   venueName: string;
@@ -162,6 +162,9 @@ export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
       courtName: court?.name ?? 'Quadra',
       venueName: venue?.name ?? '',
       venueAddress: venue?.address ?? '',
+      venueId: court?.venue_id ?? '',
+      venueCity: venue?.city ?? '',
+      venueCoords: toCoords(venue?.lat, venue?.lng),
       sport: gameSport(g.sport_type, court?.sport_type),
       scheduledAt: g.scheduled_at,
       endsAt: g.scheduled_end_at ?? null,

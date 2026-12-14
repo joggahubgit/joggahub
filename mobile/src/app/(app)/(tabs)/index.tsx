@@ -16,7 +16,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, Calendar, GraduationCap, MapPin, Menu, Search, Trophy, Users, X, Zap } from 'lucide-react-native';
+import { Bell, Calendar, GraduationCap, LocateFixed, MapPin, Menu, Search, Trophy, Users, X, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { GameTypeTag } from '@/components/GameType';
 import { DateTile, SportStrip } from '@/components/SportTag';
@@ -24,7 +24,8 @@ import { OpenGameCard } from '@/components/OpenGameCard';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchOpenGames, fetchUpcomingGames, type UpcomingGame } from '@/features/games/api';
 import { fetchUnreadCount, fetchUpcomingBookings, fetchVenueCards, type UpcomingBooking } from '@/features/home/api';
-import { formatBRL, wallTime } from '@/lib/shared';
+import { usePlayerPlace } from '@/features/home/usePlayerPlace';
+import { distanceLabel, formatBRL, sortForPlayer, wallTime } from '@/lib/shared';
 import { useRealtimeRefetch } from '@/lib/useRealtimeRefetch';
 import { PendingResultBanner } from '@/features/results/PendingResultBanner';
 import { fetchUpcomingClasses } from '@/features/classes/api';
@@ -190,9 +191,11 @@ export default function Home() {
   const upcoming = useQuery({ queryKey: ['upcomingGames', userId], queryFn: () => fetchUpcomingGames(userId) });
   const bookings = useQuery({ queryKey: ['upcomingBookings', userId], queryFn: () => fetchUpcomingBookings(userId) });
   const classes = useQuery({ queryKey: ['upcomingClasses', userId], queryFn: () => fetchUpcomingClasses(userId), enabled: CLASSES_ENABLED });
-  const open = useQuery({ queryKey: ['openGames', 'home'], queryFn: () => fetchOpenGames(3) });
+  const open = useQuery({ queryKey: ['openGames', 'home'], queryFn: () => fetchOpenGames(30) });
   const venues = useQuery({ queryKey: ['venueCards'], queryFn: fetchVenueCards });
   const unread = useQuery({ queryKey: ['unread', userId], queryFn: () => fetchUnreadCount(userId) });
+
+  const { place, ready: placeReady, canAsk, askLocation } = usePlayerPlace(userId, profile?.location ?? '');
 
   // Same realtime subscriptions as the web Home.
   useRealtimeRefetch(`home-${userId}`, ['games', 'bookings', 'notifications'], () => {
@@ -210,6 +213,10 @@ export default function Home() {
     venues.refetch();
     unread.refetch();
   };
+
+  // Sugestões: primeiro os clubes onde já jogou, depois os mais perto; em empate, a data
+  const suggestedGames = sortForPlayer(open.data ?? [], place).slice(0, 10);
+  const suggestedVenues = sortForPlayer(venues.data ?? [], place);
 
   const upcomingGames = upcoming.data ?? [];
   const upcomingBookings = bookings.data ?? [];
@@ -362,25 +369,33 @@ export default function Home() {
         </View>
 
         {/* Jogos abertos */}
-        <View className="px-6 py-4">
-          <View className="flex-row items-center justify-between mb-4">
+        <View className="py-4">
+          <View className="flex-row items-center justify-between mb-4 px-6">
             <Text className="text-lg font-semibold text-gray-900">Jogos abertos</Text>
             <Pressable onPress={() => router.push('/games')} hitSlop={10}>
               <Text className="text-violet-600 text-sm font-semibold">Ver todos</Text>
             </Pressable>
           </View>
-          {!open.data?.length ? (
-            <View className="bg-white rounded-xl p-6 border border-gray-200 items-center">
-              <Text className="text-gray-500 text-sm text-center">
-                {open.isPending ? 'Carregando…' : 'Nenhum jogo aberto disponível no momento.'}
-              </Text>
+          {canAsk && (
+            <Pressable onPress={askLocation} hitSlop={8} className="-mt-2 mb-3 px-6 flex-row items-center gap-1.5">
+              <LocateFixed size={16} color={palette.violet['600']} />
+              <Text className="text-sm font-medium text-violet-600">Mostrar os mais perto de mim</Text>
+            </Pressable>
+          )}
+          {open.isPending || !placeReady ? (
+            <View className="mx-6 h-48 w-72 rounded-xl bg-gray-100" />
+          ) : !suggestedGames.length ? (
+            <View className="mx-6 bg-white rounded-xl p-6 border border-gray-200 items-center">
+              <Text className="text-gray-500 text-sm text-center">Nenhum jogo aberto disponível no momento.</Text>
             </View>
           ) : (
-            <View className="gap-3">
-              {open.data.map(game => (
-                <OpenGameCard key={game.id} game={game} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-3 px-6 pb-2">
+              {suggestedGames.map(game => (
+                <View key={game.id} className="w-72">
+                  <OpenGameCard game={game} distance={distanceLabel(place.coords, game.venueCoords)} />
+                </View>
               ))}
-            </View>
+            </ScrollView>
           )}
         </View>
 
@@ -398,7 +413,7 @@ export default function Home() {
             </View>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-3 px-6 pb-2">
-              {venues.data.map(v => (
+              {suggestedVenues.map(v => (
                 <Pressable
                   key={v.id}
                   onPress={() => v.firstCourtId && router.push({ pathname: '/court/[id]', params: { id: v.firstCourtId } })}
@@ -413,7 +428,7 @@ export default function Home() {
                       <View className="flex-row items-center gap-1 mt-1">
                         <MapPin size={12} color={palette.gray['500']} />
                         <Text className="text-xs text-gray-500 flex-1" numberOfLines={1}>
-                          {v.city || v.address}
+                          {[v.city || v.address, distanceLabel(place.coords, v.venueCoords)].filter(Boolean).join(' · ')}
                         </Text>
                       </View>
                     )}

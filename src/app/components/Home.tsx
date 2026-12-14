@@ -1,5 +1,5 @@
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Search, MapPin, Users, Trophy, GraduationCap, Menu, Bell, Calendar, Zap, X } from 'lucide-react';
+import { Search, LocateFixed, MapPin, Users, Trophy, GraduationCap, Menu, Bell, Calendar, Zap, X } from 'lucide-react';
 import BottomNav from './BottomNav';
 import { Fragment, useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,8 +14,10 @@ import { OpenGameCard, fetchOpenGames, type OpenGame } from './OpenGameCard';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
 import { formatBRL } from '@/app/lib/classSchedule';
+import { distanceLabel, sortForPlayer, toCoords, type VenuePlace } from '@/app/lib/nearby';
+import { usePlayerPlace } from '@/app/lib/playerPlace';
 
-interface VenueCard {
+interface VenueCard extends VenuePlace {
   id: string;
   name: string;
   city: string;
@@ -60,12 +62,13 @@ export default function Home() {
     (location.state as { firstLogin?: boolean } | null)?.firstLogin === true
   );
   const { profile, signOut, user } = useAuth();
-  const [recentGames, setRecentGames] = useState<OpenGame[]>([]);
+  const [recentGames, setRecentGames] = useState<OpenGame[] | null>(null);
   const [venues, setVenues] = useState<VenueCard[]>([]);
   const [upcomingGames, setUpcomingGames] = useState<UpcomingGame[]>([]);
   const [upcomingBookings, setUpcomingBookings] = useState<UpcomingBooking[]>([]);
   const upcomingClasses = useUpcomingClasses(user?.id);
   const openDayUses = useOpenDayUses();
+  const { place, ready: placeReady, canAsk, askLocation } = usePlayerPlace(user?.id, profile?.location ?? '');
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -311,13 +314,13 @@ export default function Home() {
         .subscribe();
 
     // Partidas abertas com vaga que ainda não começaram
-    fetchOpenGames(3).then(setRecentGames);
+    fetchOpenGames(30).then(setRecentGames);
 
     // Clubs — fetch venues then their courts separately
     async function fetchVenues() {
       const { data: venueRows } = await supabase
         .from('venues')
-        .select('id, name, city, address')
+        .select('id, name, city, address, lat, lng')
         .eq('is_public', true);
 
       if (!venueRows?.length) return;
@@ -350,6 +353,9 @@ export default function Home() {
           image: firstImage,
           firstCourtId: courts[0]?.id ?? null,
           courtCount: courts.length,
+          venueId: v.id,
+          venueCity: v.city ?? '',
+          venueCoords: toCoords(v.lat, v.lng),
         };
       });
 
@@ -364,6 +370,13 @@ export default function Home() {
       if (notifChannel) supabase.removeChannel(notifChannel);
     };
   }, [user?.id]);
+
+  // Sugestões: primeiro os clubes onde já jogou, depois os mais perto; em empate, a data
+  const suggestedGames = sortForPlayer([
+    ...openDayUses.map(d => ({ ...d, key: `du_${d.id}`, node: (km: string) => <DayUseListCard d={d} compact distance={km} /> })),
+    ...(recentGames ?? []).map(g => ({ ...g, key: `g_${g.id}`, node: (km: string) => <OpenGameCard game={g} distance={km} /> })),
+  ].sort((a, b) => a.startsAt.substring(0, 19).localeCompare(b.startsAt.substring(0, 19))), place).slice(0, 10);
+  const suggestedVenues = sortForPlayer(venues, place);
 
   const firstName = profile?.name?.split(' ')[0] ?? 'Jogador';
 
@@ -587,19 +600,23 @@ export default function Home() {
           <h2 className="text-lg font-semibold text-gray-900">Jogos abertos</h2>
           <button onClick={() => navigate('/find-games')} className="text-violet-600 text-sm font-semibold">Ver todos</button>
         </div>
-        {recentGames.length === 0 && openDayUses.length === 0 ? (
+        {canAsk && (
+          <button onClick={askLocation} className="-mt-2 mb-3 flex items-center gap-1.5 text-sm font-medium text-violet-600">
+            <LocateFixed className="w-4 h-4" /> Mostrar os mais perto de mim
+          </button>
+        )}
+        {!recentGames || !placeReady ? (
+          <div className="h-48 w-72 rounded-xl bg-gray-100 animate-pulse" />
+        ) : suggestedGames.length === 0 ? (
           <div className="bg-white rounded-xl p-6 border border-gray-200 text-center text-gray-500 text-sm">
             Nenhum jogo aberto disponível no momento.
           </div>
         ) : (
-          <div className="space-y-3">
-            {/* Partida aberta · Day use (do clube) junto com os jogos abertos, em ordem de data */}
-            {[
-              ...openDayUses.slice(0, 3).map(d => ({ at: d.startsAt, key: `du_${d.id}`, node: <DayUseListCard d={d} compact /> })),
-              ...recentGames.map(game => ({ at: game.startsAt, key: `g_${game.id}`, node: <OpenGameCard game={game} /> })),
-            ]
-              .sort((a, b) => a.at.substring(0, 19).localeCompare(b.at.substring(0, 19)))
-              .map(item => <Fragment key={item.key}>{item.node}</Fragment>)}
+          // Partida aberta · Day use (do clube) junto com os jogos abertos
+          <div className="flex gap-3 overflow-x-auto pb-2 -mx-6 px-6" style={{ scrollbarWidth: 'none' }}>
+            {suggestedGames.map(item => (
+              <div key={item.key} className="flex-shrink-0 w-72">{item.node(distanceLabel(place.coords, item.venueCoords))}</div>
+            ))}
           </div>
         )}
       </div>
@@ -616,7 +633,7 @@ export default function Home() {
           </div>
         ) : (
           <div className="flex gap-3 overflow-x-auto pb-2 -mx-0 px-6" style={{ scrollbarWidth: 'none' }}>
-            {venues.map((venue) => (
+            {suggestedVenues.map((venue) => (
               <div
                 key={venue.id}
                 onClick={() => venue.firstCourtId && navigate(`/court-details/${venue.firstCourtId}`)}
@@ -632,7 +649,7 @@ export default function Home() {
                   {(venue.city || venue.address) && (
                     <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
                       <MapPin className="w-3 h-3 flex-shrink-0" />
-                      <span className="truncate">{venue.city || venue.address}</span>
+                      <span className="truncate">{[venue.city || venue.address, distanceLabel(place.coords, venue.venueCoords)].filter(Boolean).join(' · ')}</span>
                     </div>
                   )}
                   <div className="text-xs text-violet-600 font-medium mt-1">

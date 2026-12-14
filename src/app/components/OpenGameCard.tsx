@@ -8,8 +8,9 @@ import { ACTIVE_SPORTS, gameSport } from '@/app/lib/gameConfig';
 import { wallDate, wallNowIso, wallTime } from '@/app/lib/wallClock';
 import { GameTypeTag } from './GameTypePicker';
 import { SportStrip } from './SportTag';
+import { toCoords, type VenuePlace } from '@/app/lib/nearby';
 
-export interface OpenGame {
+export interface OpenGame extends VenuePlace {
   id: string;
   courtName: string;
   venueName: string;
@@ -27,7 +28,7 @@ export async function fetchOpenGames(limit: number): Promise<OpenGame[]> {
   const { data } = await supabase
     .from('games')
     // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-    .select('id, scheduled_at, scheduled_end_at, current_players, max_players, price_per_player, game_type, sport_type, courts!inner(name, sport_type, venues!inner(name, is_public))')
+    .select('id, scheduled_at, scheduled_end_at, current_players, max_players, price_per_player, game_type, sport_type, courts!inner(name, sport_type, venues!inner(id, name, city, lat, lng, is_public))')
     .eq('courts.venues.is_public', true)
     .in('courts.sport_type', ACTIVE_SPORTS)
     .eq('is_open', true)
@@ -43,6 +44,9 @@ export async function fetchOpenGames(limit: number): Promise<OpenGame[]> {
       id: g.id,
       courtName: g.courts?.name ?? '',
       venueName: g.courts?.venues?.name ?? '',
+      venueId: g.courts?.venues?.id ?? '',
+      venueCity: g.courts?.venues?.city ?? '',
+      venueCoords: toCoords(g.courts?.venues?.lat, g.courts?.venues?.lng),
       sport: gameSport(g.sport_type, g.courts?.sport_type),
       startsAt: g.scheduled_at,
       endsAt: g.scheduled_end_at ?? null,
@@ -54,7 +58,8 @@ export async function fetchOpenGames(limit: number): Promise<OpenGame[]> {
     .slice(0, limit);
 }
 
-export function OpenGameCard({ game }: { game: OpenGame }) {
+/** `distance`: "3,2 km" ao lado do nome da quadra, quando se sabe onde o jogador está. */
+export function OpenGameCard({ game, distance }: { game: OpenGame; distance?: string }) {
   const navigate = useNavigate();
   const left = game.maxPlayers - game.currentPlayers;
   return (
@@ -65,7 +70,10 @@ export function OpenGameCard({ game }: { game: OpenGame }) {
       <div className="flex items-start justify-between mb-3">
         <div className="min-w-0">
           <p className="font-bold text-gray-900 truncate">{game.venueName}</p>
-          <p className="text-sm text-gray-500 truncate">{game.courtName}</p>
+          <p className="flex text-sm text-gray-500">
+            <span className="truncate">{game.courtName}</span>
+            {distance && <span className="flex-shrink-0 whitespace-pre"> · {distance}</span>}
+          </p>
         </div>
         <div className="text-right flex-shrink-0 ml-2">
           <p className="text-xl font-bold text-violet-600">{formatBRL(game.pricePerPlayer)}</p>

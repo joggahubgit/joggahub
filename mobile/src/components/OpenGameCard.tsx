@@ -11,7 +11,7 @@ import palette from '../../tailwind.palette';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function OpenGameCard({ game }: { game: OpenGame }) {
+export function OpenGameCard({ game, distance }: { game: OpenGame; distance?: string }) {
   const left = game.maxPlayers - game.currentPlayers;
   const day = capitalize(wallDate(game.scheduledAt, { weekday: 'short', day: 'numeric', month: 'short' }));
   return (
@@ -24,9 +24,10 @@ export function OpenGameCard({ game }: { game: OpenGame }) {
       <View className="flex-row items-start justify-between mb-3">
         <View className="flex-1">
           <Text className="font-bold text-gray-900 text-base" numberOfLines={1}>{game.venueName || '—'}</Text>
-          <Text className="text-sm text-gray-500" numberOfLines={1}>
-            {game.courtName}
-          </Text>
+          <View className="flex-row">
+            <Text className="text-sm text-gray-500 shrink" numberOfLines={1}>{game.courtName}</Text>
+            {!!distance && <Text className="text-sm text-gray-500 shrink-0"> · {distance}</Text>}
+          </View>
         </View>
         <View className="items-end ml-2">
           <Text className="text-xl font-bold text-violet-600">{formatBRL(Number(game.pricePerPlayer))}</Text>
