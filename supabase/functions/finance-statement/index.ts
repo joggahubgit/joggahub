@@ -1,9 +1,10 @@
 // Extrato de um lançamento do Financeiro (gestor): quem pagou e quanto, direto
 // do Stripe, para bater com o painel de lá. Só o admin do clube pode ver.
 //
-// Entrada: { kind: 'partida_fechada' | 'partida_aberta' | 'reserva' | 'day_use' | 'aula', refId }
+// Entrada: { kind: 'partida_fechada' | 'partida_aberta' | 'reserva' | 'day_use' | 'aula' | 'mensalidade', refId }
 //   partidas → refId = games.id;  reserva (antiga, sem partida) → bookings.id;
 //   day_use / aula → refId = class_enrollments.id (o extrato mostra o curso/day use inteiro)
+//   mensalidade → refId = membership_payments.id
 
 import Stripe from 'https://esm.sh/stripe@14.21.0';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
@@ -146,9 +147,31 @@ serve(async (req) => {
       const { data: first } = await db.from('class_sessions').select('starts_at').eq('class_id', cls.id).order('starts_at').limit(1).maybeSingle();
       // deno-lint-ignore no-explicit-any
       header = { title: cls.kind === 'day_use' ? `Day use — ${cls.title}` : `Curso — ${cls.title}`, court: (cls as any).courts?.name, when: first?.starts_at, lessons: cls.lesson_count, classId: cls.id };
-      const { data: ens } = await db.from('class_enrollments').select('player_id, stripe_payment_intent_id, status').eq('class_id', cls.id).order('created_at');
+      const { data: ens } = await db.from('class_enrollments').select('player_id, stripe_payment_intent_id, status, extra_payment_intents, membership_usage(reverted_at)').eq('class_id', cls.id).order('created_at');
       const nm = await names((ens ?? []).map(e => e.player_id));
-      for (const e of ens ?? []) lines.push(await fromPi(e.stripe_payment_intent_id, nm.get(e.player_id) ?? 'Jogador', cls.kind === 'day_use' ? 'Jogador' : 'Aluno'));
+      for (const e of ens ?? []) {
+        const who = nm.get(e.player_id) ?? 'Jogador';
+        const line = await fromPi(e.stripe_payment_intent_id, who, cls.kind === 'day_use' ? 'Jogador' : 'Aluno');
+        const inPlan = (e.membership_usage ?? []).some((u: { reverted_at: string | null }) => !u.reverted_at);
+        if (!line.paymentId && inPlan) line.stripeStatus = 'No plano';
+        lines.push(line);
+        for (const pi of e.extra_payment_intents ?? []) lines.push(await fromPi(pi, who, 'Fora do plano'));
+      }
+    } else if (kind === 'mensalidade') {
+      const { data: mp } = await db.from('membership_payments')
+        .select('player_id, amount, fee, stripe_invoice_id, memberships(terms), venues(admin_id)').eq('id', refId).maybeSingle();
+      // deno-lint-ignore no-explicit-any
+      const row = mp as any;
+      if (!row || row.venues?.admin_id !== user.id) return json({ error: 'Forbidden' }, 403);
+      header = { title: `Mensalidade — ${row.memberships?.terms?.name ?? 'Plano'}` };
+      const invoice = await stripe.invoices.retrieve(row.stripe_invoice_id);
+      const pi = typeof invoice.payment_intent === 'string' ? invoice.payment_intent : invoice.payment_intent?.id ?? null;
+      const line = await fromPi(pi, (await names([row.player_id])).get(row.player_id) ?? 'Aluno', 'Membro');
+      // A taxa da mensalidade é a da assinatura, não 8% + R$ 2,50
+      const gross = line.charged - line.refunded;
+      line.fee = Math.round(gross * Number(row.fee) / Number(row.amount) * 100) / 100;
+      line.clubShare = Math.round((gross - line.fee) * 100) / 100;
+      lines.push(line);
     } else {
       return json({ error: 'Tipo inválido' }, 400);
     }

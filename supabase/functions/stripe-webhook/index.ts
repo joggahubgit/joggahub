@@ -3,6 +3,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { METADATA_VERSION } from '../_shared/checkout.ts';
 import { fulfillSession } from '../_shared/fulfill.ts';
+import { MODE_MEMBERSHIP, MODE_MEMBERSHIP_CARD, completeMembershipSession } from '../_shared/membership.ts';
 
 serve(async (req) => {
   const signature = req.headers.get('stripe-signature');
@@ -44,6 +45,20 @@ serve(async (req) => {
     Deno.env.get('SUPABASE_URL') ?? '',
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
   );
+
+  // ── Mensalidade do clube (assinatura nova ou troca de cartão) ──
+  if (mode === MODE_MEMBERSHIP || mode === MODE_MEMBERSHIP_CARD) {
+    try {
+      const result = await completeMembershipSession(stripe, supabase, session);
+      return new Response(JSON.stringify({ received: true, status: result.status }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } catch (err) {
+      console.error('[stripe-webhook] membership error', session.id, err);
+      return new Response('Membership error', { status: 500 });
+    }
+  }
 
   // ── Sessions created by the new checkout functions: the server creates everything ──
   if (metadata.v === METADATA_VERSION) {

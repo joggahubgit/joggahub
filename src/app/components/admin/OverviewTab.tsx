@@ -80,7 +80,7 @@ export default function OverviewTab() {
           {!!data.hidden && <p className="text-[11px] text-gray-400">{data.hidden} cobrança(s) do Stripe sem registro no app (testes antigos ou feitas fora do app) não entram nestes números.</p>}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Stat label="Volume cobrado (GMV)" value={k.gmv} hint="Tudo que foi cobrado no cartão (inclui o que depois foi reembolsado)" />
-            <Stat label="Receita JoggaHub (taxas)" value={k.platformFee} tone="purple" hint="8% + R$ 2,50 por pagamento" />
+            <Stat label="Receita JoggaHub (taxas)" value={k.platformFee} tone="purple" hint="8% + R$ 2,50 por pagamento; nas mensalidades, a taxa de cada arena" />
             <Stat label="Custo do Stripe" value={k.stripeFee} tone="red" hint="Taxa do cartão cobrada pelo Stripe" />
             <Stat label="Receita líquida" value={k.platformFee - k.stripeFee} tone={k.platformFee - k.stripeFee >= 0 ? 'green' : 'red'} hint="Taxas JoggaHub − custo do Stripe" />
             <Stat label="Parte dos clubes" value={k.club} tone="green" hint="A repassar aos clubes (cobrado + retido)" />

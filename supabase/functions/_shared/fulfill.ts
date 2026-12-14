@@ -85,6 +85,9 @@ export async function fulfillSession(
         if (!pi) throw new UserError('Pagamento não encontrado.');
         done = await fulfillPayReservation(db, pi, md); break;
       case 'class_enrollment': done = await fulfillClassEnrollment(db, session, pi, md); break;
+      case 'class_due':
+        if (!pi) throw new UserError('Pagamento não encontrado.');
+        done = await fulfillClassDue(db, pi, md); break;
       case 'scheduled_retry':
         if (!pi) throw new UserError('Pagamento não encontrado.');
         done = await fulfillScheduledRetry(db, pi, md); break;
@@ -169,7 +172,10 @@ async function releasePayment(stripe: Stripe, pi: Stripe.PaymentIntent) {
 // prazo (2h antes da 1ª aula), vagas e duplicidade, e é idempotente pela sessão.
 
 async function fulfillClassEnrollment(db: Db, session: Stripe.Checkout.Session, pi: Stripe.PaymentIntent | null, md: Md): Promise<Done> {
-  const { error } = await db.rpc('class_enroll', {
+  // Com saldo do plano (md.covered aulas), o valor pago é só a diferença
+  const covered = Number(md.covered ?? 0);
+  const { error } = await db.rpc(covered > 0 ? 'membership_enroll' : 'class_enroll', {
+    ...(covered > 0 ? { p_covered: covered } : {}),
     p_class_id: md.classId,
     p_player_id: md.userId,
     p_stripe_session_id: session.id,
@@ -187,6 +193,22 @@ async function fulfillClassEnrollment(db: Db, session: Stripe.Checkout.Session, 
     await db.from('class_enrollments').update({ payment_held: true }).eq('stripe_session_id', session.id);
   }
   return { gameId: null, bookingId: null, slotId: null, classId: md.classId };
+}
+
+/** Aulas que o plano deixou de cobrir: o aluno pagou para continuar. */
+async function fulfillClassDue(db: Db, pi: Stripe.PaymentIntent, md: Md): Promise<Done> {
+  const { data: classId, error } = await db.rpc('class_due_paid', {
+    p_enrollment_id: md.enrollmentId,
+    p_player_id: md.userId,
+    p_payment_intent_id: pi.id,
+    p_amount: Number(md.price),
+    p_fee: Number(md.fee),
+  });
+  if (error) {
+    if (error.hint === 'user') throw new UserError(error.message);
+    throw new Error(`class_due_paid: ${error.message}`);
+  }
+  return { gameId: null, bookingId: null, slotId: null, classId };
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

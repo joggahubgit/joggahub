@@ -6,6 +6,8 @@ import { CreateClassModal } from './CreateClassModal';
 import { localDateStr } from './ScheduleGrid';
 import { AuthorizeLateCancel, inLateCancelWindow } from './AuthorizeLateCancel';
 import { brNow } from '@/app/lib/wallClock';
+import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
+import { AcceptsPlansField, saveAcceptsPlans, useVenueHasPlans } from './AcceptsPlans';
 
 interface ClassRow {
   id: string;
@@ -22,6 +24,8 @@ interface ClassRow {
   start_date: string;
   end_date: string;
   status: 'active' | 'cancelled';
+  venue_id?: string;
+  accepts_membership?: boolean;
   courts: { name: string } | null;
 }
 
@@ -158,7 +162,18 @@ export function ClassesPanel({ venueId, openClassId, onOpenedClass }: Props) {
 // ── Detalhe do curso ─────────────────────────────────────────────────────────
 
 interface Session { id: string; starts_at: string; ends_at: string }
-interface Enrollment { id: string; player_id: string; amount_paid: number; status: string; refunded: boolean; created_at: string; payment_held?: boolean; name?: string }
+interface Enrollment {
+  id: string; player_id: string; amount_paid: number; status: string; refunded: boolean; created_at: string; payment_held?: boolean; name?: string;
+  due_lessons?: number; membership_usage?: { reverted_at: string | null; lapsed_at: string | null }[];
+}
+
+/** "No plano" ou "Pago · R$ 80,00 + 4 aulas no plano". */
+function paymentLabel(e: Enrollment) {
+  const n = (e.membership_usage ?? []).filter(u => !u.reverted_at && !u.lapsed_at).length;
+  const paid = Number(e.amount_paid) > 0 ? `${e.payment_held ? 'Reservado' : 'Pago'} · ${formatBRL(Number(e.amount_paid))}` : '';
+  if (!paid) return n ? 'No plano' : 'Inscrito';
+  return n ? `${paid} + ${n} ${n === 1 ? 'aula' : 'aulas'} no plano` : paid;
+}
 
 export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: string; onClose: () => void; onCancelled: (msg: string) => void }) {
   const [cls, setCls] = useState<ClassRow | null>(null);
@@ -171,19 +186,30 @@ export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: s
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [savingPlans, setSavingPlans] = useState(false);
+  const hasPlans = useVenueHasPlans(cls?.venue_id);
+
+  async function changeAcceptsPlans(accepts: boolean) {
+    setSavingPlans(true);
+    setError('');
+    const failed = await saveAcceptsPlans(classId, accepts);
+    setSavingPlans(false);
+    if (failed) { setError(failed); return; }
+    setCls(c => c && { ...c, accepts_membership: accepts });
+  }
 
   useEffect(() => {
     (async () => {
       const [{ data: c }, { data: s }, { data: e }] = await Promise.all([
         supabase.from('classes')
-          .select('id, kind, title, coach_name, description, level, court_id, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, sport_type, courts(name), venues(name)')
+          .select(`id, kind, title, coach_name, description, level, court_id, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, sport_type, venue_id, courts(name), venues(name)${MEMBERSHIPS_ENABLED ? ', accepts_membership' : ''}`)
           .eq('id', classId).maybeSingle(),
         supabase.from('class_sessions').select('id, starts_at, ends_at').eq('class_id', classId).order('starts_at'),
-        supabase.from('class_enrollments').select('id, player_id, amount_paid, status, refunded, created_at, payment_held').eq('class_id', classId).order('created_at'),
+        supabase.from('class_enrollments').select(`id, player_id, amount_paid, status, refunded, created_at, payment_held${MEMBERSHIPS_ENABLED ? ', due_lessons, membership_usage(reverted_at, lapsed_at)' : ''}`).eq('class_id', classId).order('created_at'),
       ]);
       setCls(c as unknown as ClassRow);
       setSessions(s ?? []);
-      const rows = (e ?? []) as Enrollment[];
+      const rows = (e ?? []) as unknown as Enrollment[];
       const ids = [...new Set(rows.map(r => r.player_id))];
       if (ids.length) {
         const { data: profiles } = await supabase.from('profiles').select('id, name').in('id', ids);
@@ -309,9 +335,12 @@ export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: s
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm text-gray-900">{e.name}</span>
                         <span className={`text-xs font-semibold ${e.status === 'active' ? 'text-green-700' : 'text-gray-400'}`}>
-                          {e.status === 'active' ? `${e.payment_held ? 'Reservado' : 'Pago'} · ${formatBRL(Number(e.amount_paid))}` : e.refunded ? 'Reembolsado' : 'Cancelado'}
+                          {e.status === 'active' ? paymentLabel(e) : e.refunded ? 'Reembolsado' : 'Cancelado'}
                         </span>
                       </div>
+                      {e.status === 'active' && !!e.due_lessons && (
+                        <p className="text-xs text-amber-700">O plano parou de cobrir {cls.kind === 'day_use' ? 'este day use' : e.due_lessons === 1 ? '1 aula' : `${e.due_lessons} aulas`}. Aguardando o pagamento.</p>
+                      )}
                       {e.status === 'active' && cls.status === 'active' && inLateCancelWindow(sessions[0]?.starts_at) && (
                         <AuthorizeLateCancel compact who={e.name ?? 'o jogador'} body={{ enrollmentId: e.id }}
                           onDone={msg => { setNotice(msg); setReloadKey(k => k + 1); }} />
@@ -321,6 +350,13 @@ export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: s
                 </div>
               )}
             </div>
+
+            {hasPlans && cls.status === 'active' && (
+              <div>
+                <AcceptsPlansField value={cls.accepts_membership !== false} onChange={changeAcceptsPlans} disabled={savingPlans} />
+                {active.length > 0 && <p className="mt-1 text-xs text-gray-400">A mudança vale para quem entrar a partir de agora.</p>}
+              </div>
+            )}
 
             {notice && <div className="bg-green-50 border border-green-200 rounded-xl p-3 text-sm text-green-800">{notice}</div>}
             {error && <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">{error}</div>}
@@ -343,7 +379,7 @@ export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: s
               <div className="space-y-3">
                 <p className="flex items-start gap-2 text-sm text-gray-700">
                   <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
-                  Os horários voltam a ficar livres na agenda{active.length ? ` e os ${active.length} aluno(s) recebem o valor total de volta` : ''}. Não dá para desfazer.
+                  Os horários voltam a ficar livres na agenda{active.length ? ` e os ${active.length} aluno(s) recebem o valor total de volta${active.some(e => e.membership_usage?.length) ? ' (aulas do plano voltam para o saldo)' : ''}` : ''}. Não dá para desfazer.
                 </p>
                 {active.length > 0 && (
                   <p className="text-xs text-gray-500">Quem ainda está só com o valor reservado é liberado sem custo. Se alguém já foi cobrado, a taxa do Stripe desse pagamento (cerca de 4% do valor), que o Stripe não devolve, é descontada do seu próximo repasse.</p>

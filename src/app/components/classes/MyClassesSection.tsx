@@ -68,7 +68,7 @@ export default function MyClassesSection({ userId }: { userId: string }) {
                 <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                   <SportTag sport={c.sport_type} />
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${tone}`}>{badge}</span>
-                  <span className="text-xs font-semibold text-gray-700">{formatBRL(Number(r.amount_paid) + Number(r.service_fee))}</span>
+                  <span className="text-xs font-semibold text-gray-700">{Number(r.amount_paid) + Number(r.service_fee) > 0 ? formatBRL(Number(r.amount_paid) + Number(r.service_fee)) : 'No plano'}</span>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-gray-300 flex-shrink-0" />

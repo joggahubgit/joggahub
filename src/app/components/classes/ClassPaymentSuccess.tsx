@@ -47,13 +47,15 @@ async function sendClassEmail(classId: string, sessionId: string, scheduledHoldA
 }
 
 type State = { kind: 'waiting' }
-  | { kind: 'done'; classId: string; dayUse: boolean; sport: string; title: string; held: boolean; chargeAt?: string; leaveUntil?: string; holdOn?: string }
+  | { kind: 'done'; classId: string; dayUse: boolean; sport: string; title: string; held: boolean; due: boolean; chargeAt?: string; leaveUntil?: string; holdOn?: string }
   | { kind: 'failed'; error: string };
 
 export default function ClassPaymentSuccess() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const sessionId = params.get('session_id');
+  // Aulas que o plano deixou de cobrir: a inscrição já existia
+  const due = params.get('fora_do_plano') === '1';
   const [state, setState] = useState<State>({ kind: 'waiting' });
   const tries = useRef(0);
 
@@ -73,13 +75,13 @@ export default function ClassPaymentSuccess() {
         ]);
         const first = f?.starts_at as string | undefined;
         setState({
-          kind: 'done', classId: data.classId, dayUse: k?.kind === 'day_use', sport: k?.sport_type ?? '', title: k?.title ?? '', held: !!en?.payment_held,
+          kind: 'done', classId: data.classId, dayUse: k?.kind === 'day_use', sport: k?.sport_type ?? '', title: k?.title ?? '', held: !!en?.payment_held, due,
           holdOn: data.scheduled?.holdAt ? wallDateTimeLabel(data.scheduled.holdAt) : undefined,
           chargeAt: first ? wallDateTimeLabel(first, CLASS_CAPTURE_HOURS) : undefined,
           leaveUntil: first ? wallDateTimeLabel(first, CLASS_LEAVE_HOURS) : undefined,
         });
         // Sempre na primeira confirmação nesta tela (o webhook pode ter criado a inscrição antes)
-        sendClassEmail(data.classId, sessionId!, data.scheduled?.holdAt);
+        if (!due) sendClassEmail(data.classId, sessionId!, data.scheduled?.holdAt);
         return;
       }
       if (data?.status === 'failed') { setState({ kind: 'failed', error: data.error ?? 'Não foi possível concluir a inscrição.' }); return; }
@@ -106,8 +108,8 @@ export default function ClassPaymentSuccess() {
         {state.kind === 'done' && (
           <>
             <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4"><CheckCircle className="w-9 h-9 text-green-600" /></div>
-            <p className="font-bold text-gray-900 text-xl">Inscrição confirmada!</p>
-            <p className="text-sm text-gray-500 mt-1">{state.dayUse ? 'Você está dentro do day use. Bom jogo!' : 'Sua vaga está garantida em todas as aulas.'}</p>
+            <p className="font-bold text-gray-900 text-xl">{state.due ? 'Pagamento confirmado!' : 'Inscrição confirmada!'}</p>
+            <p className="text-sm text-gray-500 mt-1">{state.due ? 'Sua vaga continua garantida.' : state.dayUse ? 'Você está dentro do day use. Bom jogo!' : 'Sua vaga está garantida em todas as aulas.'}</p>
             {state.sport && (
               <div className="mt-4 bg-gray-50 rounded-2xl border border-gray-100 text-left overflow-hidden">
                 <SportStrip sport={state.sport} large />
@@ -120,8 +122,8 @@ export default function ClassPaymentSuccess() {
                 : state.held
                 ? <p>O valor está <b className="text-gray-900">reservado no seu cartão</b> e só será cobrado em <b className="text-gray-900">{state.chargeAt}</b>.</p>
                 : <p>O pagamento foi <b className="text-gray-900">cobrado no seu cartão</b>.</p>}
-              {state.leaveUntil && <p>Desistência sem custo até <b className="text-gray-900">{state.leaveUntil}</b>, pelo app.</p>}
-              <p className="text-xs text-gray-400 pt-1">Enviamos os detalhes para o seu email.</p>
+              {!state.due && state.leaveUntil && <p>Desistência sem custo até <b className="text-gray-900">{state.leaveUntil}</b>, pelo app.</p>}
+              {!state.due && <p className="text-xs text-gray-400 pt-1">Enviamos os detalhes para o seu email.</p>}
             </div>
             <button onClick={() => navigate(state.dayUse ? `/day-use/${state.classId}` : `/aulas/${state.classId}`, { replace: true })}
               className="mt-6 w-full bg-violet-600 text-white py-3 rounded-xl font-bold">{state.dayUse ? 'Ver o day use' : 'Ver o curso'}</button>
@@ -130,7 +132,7 @@ export default function ClassPaymentSuccess() {
         {state.kind === 'failed' && (
           <>
             <XCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-            <p className="font-bold text-gray-900 text-lg">Inscrição não concluída</p>
+            <p className="font-bold text-gray-900 text-lg">{due ? 'Pagamento não concluído' : 'Inscrição não concluída'}</p>
             <p className="text-sm text-gray-500 mt-1">{state.error}</p>
             <button onClick={() => navigate('/aulas', { replace: true })}
               className="mt-6 w-full bg-gray-900 text-white py-3 rounded-xl font-bold">Ver cursos</button>

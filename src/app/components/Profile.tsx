@@ -10,6 +10,8 @@ import { supabase } from '@/lib/supabase';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from './LevelQuiz';
 import PlayerStatsSection from './PlayerStatsSection';
 import { SportTabs } from './SportTabs';
+import { Crown } from 'lucide-react';
+import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 import { mainTeamSport, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { AdjustLevelCard } from './AdjustLevelCard';
 import BottomNav from './BottomNav';
@@ -350,6 +352,14 @@ export default function Profile() {
         >
           <Calendar className="w-4 h-4" /> Minhas Reservas
         </button>
+        {MEMBERSHIPS_ENABLED && (
+          <button
+            onClick={() => navigate('/memberships')}
+            className="w-full bg-white border border-gray-200 text-gray-700 py-3.5 rounded-xl font-semibold flex items-center justify-center gap-2 hover:bg-gray-50 transition-colors text-sm"
+          >
+            <Crown className="w-4 h-4" /> Minhas assinaturas
+          </button>
+        )}
         <button
           onClick={() => navigate('/settings')}
           className="w-full bg-white border border-gray-200 text-gray-700 py-3.5 rounded-xl font-semibold flex items-center justify-center gap-2 hover:bg-gray-50 transition-colors text-sm"

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { Bell, X, Calendar, DollarSign, XCircle, Users, Loader2, GraduationCap } from 'lucide-react';
+import { Bell, X, Calendar, DollarSign, XCircle, Users, Loader2, GraduationCap, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { GestorBookingDetail } from './GestorBookingDetail';
-import { CLASSES_ENABLED } from '@/app/lib/features';
+import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 
-type NotifType = 'new_booking' | 'payment_confirmed' | 'booking_cancelled' | 'player_joined' | 'class_enrolled' | 'class_left';
+type NotifType = 'new_booking' | 'payment_confirmed' | 'booking_cancelled' | 'player_joined' | 'class_enrolled' | 'class_left' | 'member_joined' | 'member_left';
 
 interface NotifItem {
   id: string;
@@ -40,10 +40,12 @@ function iconFor(type: NotifType) {
     case 'player_joined':     return { Icon: Users,      color: 'bg-blue-100 text-blue-600' };
     case 'class_enrolled':    return { Icon: GraduationCap, color: 'bg-amber-100 text-amber-600' };
     case 'class_left':        return { Icon: XCircle,    color: 'bg-red-100 text-red-500' };
+    case 'member_joined':     return { Icon: Crown,      color: 'bg-purple-100 text-purple-600' };
+    case 'member_left':       return { Icon: XCircle,    color: 'bg-red-100 text-red-500' };
   }
 }
 
-interface Props { venueId: string; onOpenClass?: (classId: string) => void; }
+interface Props { venueId: string; onOpenClass?: (classId: string) => void; onOpenPlans?: () => void; }
 
 /** Inscrições e desistências nos cursos do clube (últimos 14 dias). */
 async function loadClassItems(venueId: string, since: Date): Promise<NotifItem[]> {
@@ -73,7 +75,27 @@ async function loadClassItems(venueId: string, since: Date): Promise<NotifItem[]
   return out;
 }
 
-export function GestorNotifications({ venueId, onOpenClass }: Props) {
+/** Assinaturas novas e encerradas dos planos do clube (últimos 14 dias). */
+async function loadMembershipItems(venueId: string, since: Date): Promise<NotifItem[]> {
+  if (!MEMBERSHIPS_ENABLED) return [];
+  const from = since.toISOString();
+  const { data } = await supabase.from('memberships').select('id, player_id, terms, status, created_at, canceled_at')
+    .eq('venue_id', venueId).neq('status', 'pending').or(`created_at.gte.${from},canceled_at.gte.${from}`)
+    .order('created_at', { ascending: false }).limit(50);
+  const rows = (data ?? []) as any[];
+  if (!rows.length) return [];
+  const { data: profiles } = await supabase.from('profiles').select('id, name').in('id', [...new Set(rows.map(r => r.player_id))]);
+  const names = Object.fromEntries((profiles ?? []).map(p => [p.id, p.name]));
+  const out: NotifItem[] = [];
+  for (const r of rows) {
+    const message = `${names[r.player_id] ?? 'Aluno'} · ${r.terms?.name ?? 'Plano'}`;
+    if (r.created_at >= from) out.push({ id: `member-in-${r.id}`, type: 'member_joined', title: 'Novo membro do clube', message, timestamp: r.created_at });
+    if (r.canceled_at) out.push({ id: `member-out-${r.id}`, type: 'member_left', title: 'Plano encerrado', message, timestamp: r.canceled_at });
+  }
+  return out;
+}
+
+export function GestorNotifications({ venueId, onOpenClass, onOpenPlans }: Props) {
   const [open, setOpen]       = useState(false);
   const [items, setItems]     = useState<NotifItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -131,7 +153,7 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
       const courtMap: Record<string, string> = {};
       courts.forEach(c => { courtMap[c.id] = c.name; });
 
-      const classItems = await loadClassItems(venueId, since);
+      const [classItems, memberItems] = await Promise.all([loadClassItems(venueId, since), loadMembershipItems(venueId, since)]);
 
       // Latest bookings of slots from the last 14 days on. Filtered by court in the
       // database: a list of slot ids would be refused (a club has over a thousand).
@@ -168,8 +190,11 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
         games.forEach(g => { gameMap[g.id] = g; });
         const { data: gp } = await supabase
           .from('game_players')
-          .select('game_id, player_name')
-          .in('game_id', games.map(g => g.id));
+          .select('game_id, player_name, joined_at')
+          .in('game_id', games.map(g => g.id))
+          .gte('joined_at', since.toISOString())
+          .order('joined_at', { ascending: false })
+          .limit(50);
         (gp ?? []).forEach(p => {
           const g = gameMap[p.game_id];
           if (!g) return;
@@ -178,7 +203,7 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
             type: 'player_joined',
             title: 'Jogador entrou em partida aberta',
             message: `${p.player_name} · ${courtMap[g.court_id] ?? '—'} · ${slotLabel(g.scheduled_at)}`,
-            timestamp: g.scheduled_at,
+            timestamp: p.joined_at,
           });
         });
       }
@@ -220,7 +245,7 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
         };
       });
 
-      const all = [...bookingItems, ...gpItems, ...classItems]
+      const all = [...bookingItems, ...gpItems, ...classItems, ...memberItems]
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
         .slice(0, 50);
       setItems(all);
@@ -293,7 +318,8 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
             {!loading && items.map(item => {
               const isNew = new Date(item.timestamp) > lastSeen;
               const { Icon, color } = iconFor(item.type);
-              const clickable = !!item.bookingId || (!!item.classId && !!onOpenClass);
+              const isMember = item.type === 'member_joined' || item.type === 'member_left';
+              const clickable = !!item.bookingId || (!!item.classId && !!onOpenClass) || (isMember && !!onOpenPlans);
               return (
                 <div
                   key={item.id}
@@ -304,6 +330,9 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
                     } else if (item.classId && onOpenClass) {
                       setOpen(false);
                       onOpenClass(item.classId);
+                    } else if (isMember && onOpenPlans) {
+                      setOpen(false);
+                      onOpenPlans();
                     }
                   }}
                   className={`flex gap-3 px-5 py-4 transition-colors ${isNew ? 'bg-purple-50/60' : 'hover:bg-gray-50'} ${clickable ? 'cursor-pointer hover:bg-purple-50' : ''}`}

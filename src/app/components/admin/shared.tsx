@@ -13,6 +13,7 @@ export const TIPO: Record<string, { label: string; color: string }> = {
   partida_aberta:  { label: 'Partida aberta',  color: 'bg-blue-100 text-blue-700' },
   day_use:         { label: 'Day use',         color: 'bg-sky-100 text-sky-700' },
   aula:            { label: 'Aula',            color: 'bg-amber-100 text-amber-700' },
+  mensalidade:     { label: 'Mensalidade',     color: 'bg-violet-100 text-violet-700' },
   outro:           { label: 'Outro',           color: 'bg-gray-100 text-gray-600' },
 };
 

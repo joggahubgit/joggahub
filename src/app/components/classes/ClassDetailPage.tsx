@@ -6,7 +6,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import BottomNav from '../BottomNav';
 import { SportStrip, SportTag } from '../SportTag';
 import ScheduledStatusBanner, { useMyScheduledPayment } from '../payments/ScheduledStatusBanner';
-import { CLASS_ENROLL_CUTOFF_HOURS, CLASS_LEAVE_HOURS, classLevelLabel, classPaymentPlan, classServiceFee, formatBRL, formatSessionDate } from '../../lib/classSchedule';
+import { DUE_COLUMNS, DueLessonsBanner, PlanLine, priceWithPlan, useClassPlan, type DueFields } from '../memberships/PlanCoverage';
+import { CLASS_ENROLL_CUTOFF_HOURS, CLASS_LEAVE_HOURS, classLevelLabel, classPaymentPlan, formatBRL, formatSessionDate } from '../../lib/classSchedule';
 
 interface ClassFull {
   id: string; kind?: string; sport_type: string; title: string; coach_name: string; description: string | null; level: string;
@@ -16,7 +17,7 @@ interface ClassFull {
   courts: { name: string } | null;
 }
 interface Session { id: string; starts_at: string; ends_at: string }
-interface Enrollment { id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number; payment_held: boolean }
+interface Enrollment extends DueFields { id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number; payment_held: boolean }
 
 export const LEAVE_REFUND_HOURS = CLASS_LEAVE_HOURS;
 
@@ -49,6 +50,8 @@ export default function ClassDetailPage() {
   const [notice, setNotice] = useState('');
   const myScheduled = useMyScheduledPayment({ classId: id }, enrollment?.status);
 
+  const cover = useClassPlan(id, user?.id, enrollment, !loading);
+
   const load = useCallback(async () => {
     if (!id) return;
     const [{ data: c }, { data: s }, { data: e }] = await Promise.all([
@@ -57,28 +60,35 @@ export default function ClassDetailPage() {
         .eq('id', id).maybeSingle(),
       supabase.from('class_sessions').select('id, starts_at, ends_at').eq('class_id', id).order('starts_at'),
       user
-        ? supabase.from('class_enrollments').select('id, status, refunded, amount_paid, service_fee, payment_held')
+        ? supabase.from('class_enrollments').select(`id, status, refunded, amount_paid, service_fee, payment_held${DUE_COLUMNS}`)
             .eq('class_id', id).eq('player_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
     setCls(c as unknown as ClassFull);
     setSessions(s ?? []);
-    setEnrollment((e as Enrollment) ?? null);
+    setEnrollment((e as unknown as Enrollment) ?? null);
     setLoading(false);
   }, [id, user]);
 
   useEffect(() => { load(); }, [load]);
 
   async function enroll() {
-    if (!cls) return;
+    if (!cls || !cover.ready) return;
     setBusy(true);
     setError('');
     const origin = window.location.origin;
     const { data, error: fnErr } = await supabase.functions.invoke('create-class-checkout-session', {
-      body: { classId: cls.id, successUrl: `${origin}/aulas/pagamento`, cancelUrl: `${origin}/aulas/${cls.id}` },
+      body: { classId: cls.id, successUrl: `${origin}/aulas/pagamento`, cancelUrl: `${origin}/aulas/${cls.id}`, covered: cover.quote?.covered ?? 0 },
     });
+    if (data?.enrolled) {
+      setNotice('Inscrição confirmada pelo seu plano. Nada foi cobrado.');
+      setBusy(false);
+      load();
+      return;
+    }
     if (fnErr || !data?.url) {
       setError(fnErr ? await fnError(fnErr, 'Não foi possível iniciar o pagamento.') : 'Não foi possível iniciar o pagamento.');
+      cover.refresh();
       setBusy(false);
       return;
     }
@@ -93,9 +103,10 @@ export default function ClassDetailPage() {
     setBusy(false);
     setConfirmLeave(false);
     if (fnErr) { setError(await fnError(fnErr, 'Não foi possível cancelar sua inscrição.')); return; }
-    setNotice(enrollment.payment_held
+    setNotice((enrollment.payment_held
       ? 'Inscrição cancelada. A reserva no seu cartão foi liberada, nada foi cobrado.'
-      : data?.refunded ? 'Inscrição cancelada. O valor total foi reembolsado no seu cartão.' : 'Inscrição cancelada.');
+      : data?.refunded ? 'Inscrição cancelada. O valor total foi reembolsado no seu cartão.' : 'Inscrição cancelada.')
+      + (data?.plan ? ' As aulas voltaram para o saldo do seu plano.' : ''));
     load();
   }
 
@@ -118,8 +129,11 @@ export default function ClassDetailPage() {
   const enrollOpen = !!firstStart && wallMs(firstStart) - CLASS_ENROLL_CUTOFF_HOURS * 3600_000 > now;
   const canLeaveWithRefund = !!firstStart && wallMs(firstStart) - LEAVE_REFUND_HOURS * 3600_000 > now;
   const left = cls.capacity - cls.enrolled_count;
-  const fee = classServiceFee(Number(cls.price));
-  const total = Number(cls.price) + fee;
+  const { free, covered, price, fee, total } = priceWithPlan(Number(cls.price), cover.quote);
+  const paid = enrolled ? Number(enrollment!.amount_paid) + Number(enrollment!.service_fee) : 0;
+  const inPlan = new Set(enrolled
+    ? cover.usage.filter(u => !u.lapsed_at).map(u => u.session_id)
+    : cover.quote?.sessions.filter(s => s.covered).map(s => s.id));
   const cancelled = cls.status !== 'active';
   const plan = firstStart ? classPaymentPlan(firstStart, now) : null;
 
@@ -147,15 +161,19 @@ export default function ClassDetailPage() {
               <p className="text-sm text-violet-700">
                 {myScheduled
                   ? <>Inscrição garantida com o cartão salvo.</>
+                  : paid === 0
+                  ? enrollment!.due_lessons ? <>{inPlan.size} de {cls.lesson_count} aulas no seu plano.</> : <>Incluído no seu plano. Até a primeira aula!</>
                   : enrollment!.payment_held && plan
-                  ? <>{formatBRL(Number(enrollment!.amount_paid) + Number(enrollment!.service_fee))} reservado no seu cartão. Cobrado só em <b>{plan.chargeAt}</b>.</>
-                  : <>Pago {formatBRL(Number(enrollment!.amount_paid) + Number(enrollment!.service_fee))}. Até a primeira aula!</>}
+                  ? <>{formatBRL(paid)} reservado no seu cartão. Cobrado só em <b>{plan.chargeAt}</b>.</>
+                  : <>Pago {formatBRL(paid)}. Até a primeira aula!</>}
+                {paid > 0 && inPlan.size > 0 && <> {inPlan.size === 1 ? '1 aula está' : `${inPlan.size} aulas estão`} no seu plano.</>}
               </p>
             </div>
           </div>
         )}
 
         {enrolled && <ScheduledStatusBanner payment={myScheduled} />}
+        {enrolled && <DueLessonsBanner enrollment={enrollment!} classId={cls.id} dayUse={false} />}
 
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           <SportStrip sport={cls.sport_type} large />
@@ -178,6 +196,7 @@ export default function ClassDetailPage() {
               <div key={s.id} className="flex items-center justify-between py-2 text-sm">
                 <span className="text-gray-500 w-14">Aula {i + 1}</span>
                 <span className="flex-1 font-medium text-gray-900 capitalize">{formatSessionDate(s.starts_at.substring(0, 10))}</span>
+                {inPlan.has(s.id) && <span className="mr-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700">No plano</span>}
                 <span className="text-gray-600 tabular-nums">{s.starts_at.substring(11, 16)}–{s.ends_at.substring(11, 16)}</span>
               </div>
             ))}
@@ -199,7 +218,7 @@ export default function ClassDetailPage() {
               <button onClick={() => setConfirmLeave(true)} className="w-full py-3 text-sm font-semibold text-red-600">Desistir do curso</button>
             ) : (
               <div className="bg-white border border-red-200 rounded-2xl p-4 space-y-3">
-                <p className="flex gap-2 text-sm text-gray-700"><AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />{enrollment?.payment_held ? 'Você perde a vaga e a reserva no seu cartão é liberada. Nada é cobrado.' : 'Você perde a vaga e recebe o valor total de volta no cartão.'}</p>
+                <p className="flex gap-2 text-sm text-gray-700"><AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" /><span>{paid === 0 ? 'Você perde a vaga.' : enrollment?.payment_held ? 'Você perde a vaga e a reserva no seu cartão é liberada. Nada é cobrado.' : 'Você perde a vaga e recebe o valor total de volta no cartão.'}{inPlan.size > 0 && ' As aulas voltam para o saldo do seu plano.'}</span></p>
                 <div className="flex gap-2">
                   <button onClick={() => setConfirmLeave(false)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700">Voltar</button>
                   <button onClick={leave} disabled={busy} className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-sm font-bold disabled:opacity-60">{busy ? 'Cancelando…' : 'Confirmar'}</button>
@@ -223,20 +242,22 @@ export default function ClassDetailPage() {
             ) : (
               <>
                 <div className="flex items-baseline justify-between mb-2 text-sm">
-                  <span className="text-gray-500 flex items-center gap-2 flex-wrap"><SportTag sport={cls.sport_type} />Curso {formatBRL(Number(cls.price))} + taxa {formatBRL(fee)}</span>
+                  <span className="text-gray-500 flex items-center gap-2 flex-wrap"><SportTag sport={cls.sport_type} />{free ? 'Curso no seu plano' : <>{covered > 0 ? 'Aulas fora do plano' : 'Curso'} {formatBRL(price)} + taxa {formatBRL(fee)}</>}</span>
                   <span className="text-lg font-bold text-gray-900">{formatBRL(total)}</span>
                 </div>
+                <PlanLine quote={cover.quote} />
                 {plan && (
                   <p className="text-xs text-gray-500 mb-2">
-                    {plan.hold
+                    {free ? <>Desistindo até <b className="text-gray-700">{plan.leaveUntil}</b>, as aulas voltam para o seu saldo.</> : plan.hold
                       ? <>O valor fica reservado no cartão e só é cobrado em <b className="text-gray-700">{plan.chargeAt}</b>. Desistência sem custo até {plan.leaveUntil}.</>
                       : <>Nada é cobrado agora: seu cartão fica salvo. Em <b className="text-gray-700">{plan.holdOn}</b> reservamos o valor e ele é cobrado em {plan.chargeAt}. Desistência sem custo até {plan.leaveUntil}.</>}
                   </p>
                 )}
-                <button onClick={enroll} disabled={busy}
+                <button onClick={enroll} disabled={busy || !cover.ready}
                   className="w-full bg-violet-600 text-white py-3.5 rounded-xl font-bold hover:bg-violet-700 disabled:opacity-60">
-                  {busy ? 'Abrindo pagamento…' : `Inscrever-se · ${formatBRL(total)}`}
+                  {busy ? (free ? 'Inscrevendo…' : 'Abrindo pagamento…') : free ? 'Inscrever-se com o plano' : `Inscrever-se · ${formatBRL(total)}`}
                 </button>
+                {cover.failed && <p className="mt-2 text-xs text-red-600">Não foi possível conferir seu plano. Recarregue a página.</p>}
               </>
             )}
           </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Calendar, List, DollarSign, Settings, LogOut, Menu, X, GraduationCap } from 'lucide-react';
+import { Calendar, List, DollarSign, Settings, LogOut, Menu, X, GraduationCap, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { LoginPage } from './components/LoginPage';
 import { SmartBookingCalendar } from './components/SmartBookingCalendar';
@@ -9,10 +9,11 @@ import { SimpleSettings } from './components/SimpleSettings';
 import { VenueProfile } from './components/VenueProfile';
 import { GestorNotifications } from './components/GestorNotifications';
 import { ClassesPanel } from './components/ClassesPanel';
-import { CLASSES_ENABLED } from '@/app/lib/features';
+import { MembershipsPanel } from './components/MembershipsPanel';
+import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 import { geocodeAddress } from '@/app/lib/geocode';
 
-type Tab = 'calendar' | 'bookings' | 'classes' | 'revenue' | 'settings';
+type Tab = 'calendar' | 'bookings' | 'classes' | 'plans' | 'revenue' | 'settings';
 
 export default function GestorApp() {
   const [user, setUser] = useState<any>(null);
@@ -101,6 +102,7 @@ export default function GestorApp() {
     { id: 'calendar' as Tab, label: 'Agenda', icon: Calendar },
     { id: 'bookings' as Tab, label: 'Reservas', icon: List },
     ...(CLASSES_ENABLED ? [{ id: 'classes' as Tab, label: 'Aulas', icon: GraduationCap }] : []),
+    ...(MEMBERSHIPS_ENABLED ? [{ id: 'plans' as Tab, label: 'Planos', icon: Crown }] : []),
     { id: 'revenue' as Tab, label: 'Financeiro', icon: DollarSign },
     { id: 'settings' as Tab, label: 'Configurações', icon: Settings },
   ];
@@ -123,6 +125,8 @@ export default function GestorApp() {
         return CLASSES_ENABLED
           ? <ClassesPanel venueId={venue?.id} openClassId={openClassId} onOpenedClass={() => setOpenClassId(null)} />
           : null;
+      case 'plans':
+        return MEMBERSHIPS_ENABLED ? <MembershipsPanel venueId={venue.id} /> : null;
       case 'bookings':
         return <SimpleBookingsList venueId={venue?.id} />;
       case 'revenue':
@@ -166,6 +170,7 @@ export default function GestorApp() {
               <GestorNotifications
                 venueId={venue.id}
                 onOpenClass={CLASSES_ENABLED ? (id) => { setOpenClassId(id); setActiveTab('classes'); } : undefined}
+                onOpenPlans={() => setActiveTab('plans')}
               />
             )}
             <div className="w-9 h-9 md:w-10 md:h-10 bg-gradient-to-br from-purple-600 to-purple-700 rounded-full flex items-center justify-center text-white font-semibold shadow-md text-sm md:text-base">

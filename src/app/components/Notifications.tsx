@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, Users, Calendar, CheckCircle, X, Loader2, Crown, UserMinus, Trophy, MessageCircle, CreditCard } from 'lucide-react';
+import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 import { supabase } from '@/lib/supabase';
 
 type NotificationType =
   | 'game_joined' | 'game_removed' | 'game_cancelled' | 'game_left' | 'organizer_transferred'
   | 'pending_results' | 'result_pending_confirmation' | 'rating_updated' | 'chat_message'
-  | 'payment_failed' | 'payment_held' | 'payment_expired';
+  | 'payment_failed' | 'payment_held' | 'payment_expired' | 'membership';
 
 interface Notification {
   id: string;
@@ -40,7 +41,7 @@ function getIcon(type: NotificationType) {
     case 'result_pending_confirmation': return CheckCircle;
     case 'rating_updated': return Trophy;
     case 'chat_message': return MessageCircle;
-    case 'payment_failed': case 'payment_held': return CreditCard;
+    case 'payment_failed': case 'payment_held': case 'membership': return CreditCard;
     default: return Calendar;
   }
 }
@@ -208,6 +209,7 @@ export default function Notifications() {
                 markAsRead(n.id);
                 // Banco recusou a retenção automática: abre o "Pagar agora"
                 if (n.type === 'payment_failed') { navigate('/pagamento-pendente'); return; }
+                if (n.type === 'membership' && MEMBERSHIPS_ENABLED) { navigate('/memberships'); return; }
                 if (!n.game_id) return;
                 navigate(n.type === 'chat_message' ? `/game-chat/${n.game_id}` : `/open-game/${n.game_id}`);
               }}

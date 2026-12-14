@@ -7,7 +7,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import BottomNav from '../BottomNav';
 import ScheduledStatusBanner, { useMyScheduledPayment } from '../payments/ScheduledStatusBanner';
-import { CLASS_ENROLL_CUTOFF_HOURS, classPaymentPlan, classServiceFee, formatBRL, formatSessionDate } from '../../lib/classSchedule';
+import { DUE_COLUMNS, DueLessonsBanner, PlanLine, priceWithPlan, useClassPlan, type DueFields } from '../memberships/PlanCoverage';
+import { CLASS_ENROLL_CUTOFF_HOURS, classPaymentPlan, formatBRL, formatSessionDate } from '../../lib/classSchedule';
 import { wallNowMs } from '../classes/ClassDetailPage';
 import { SPORT_LABELS } from './dayUse';
 import { SportStrip, SportTag } from '../SportTag';
@@ -22,7 +23,7 @@ interface DayUse {
   courts: { name: string } | null;
 }
 interface Player { player_id: string; name: string | null; avatar_url: string | null }
-interface Enrollment { id: string; status: string; amount_paid: number; service_fee: number; payment_held: boolean }
+interface Enrollment extends DueFields { id: string; status: string; amount_paid: number; service_fee: number; payment_held: boolean }
 
 async function fnError(err: unknown, fallback: string) {
   try {
@@ -49,6 +50,8 @@ export default function DayUsePage() {
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const cover = useClassPlan(id, user?.id, enrollment, !loading);
+
   const load = useCallback(async () => {
     if (!id) return;
     const [{ data: c }, { data: s }, { data: p }, { data: e }] = await Promise.all([
@@ -58,29 +61,36 @@ export default function DayUsePage() {
       supabase.from('class_sessions').select('starts_at, ends_at').eq('class_id', id).limit(1).maybeSingle(),
       supabase.rpc('day_use_players', { p_class_id: id }),
       user
-        ? supabase.from('class_enrollments').select('id, status, amount_paid, service_fee, payment_held')
+        ? supabase.from('class_enrollments').select(`id, status, amount_paid, service_fee, payment_held${DUE_COLUMNS}`)
             .eq('class_id', id).eq('player_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
     setDu(c as unknown as DayUse);
     setSession(s ?? null);
     setPlayers((p as Player[]) ?? []);
-    setEnrollment((e as Enrollment) ?? null);
+    setEnrollment((e as unknown as Enrollment) ?? null);
     setLoading(false);
   }, [id, user]);
 
   useEffect(() => { load(); }, [load]);
 
   async function join() {
-    if (!du) return;
+    if (!du || !cover.ready) return;
     setBusy(true);
     setError('');
     const origin = window.location.origin;
     const { data, error: fnErr } = await supabase.functions.invoke('create-class-checkout-session', {
-      body: { classId: du.id, successUrl: `${origin}/aulas/pagamento`, cancelUrl: `${origin}/day-use/${du.id}` },
+      body: { classId: du.id, successUrl: `${origin}/aulas/pagamento`, cancelUrl: `${origin}/day-use/${du.id}`, covered: cover.quote?.covered ?? 0 },
     });
+    if (data?.enrolled) {
+      setNotice('Você entrou pelo seu plano. Nada foi cobrado.');
+      setBusy(false);
+      load();
+      return;
+    }
     if (fnErr || !data?.url) {
       setError(fnErr ? await fnError(fnErr, 'Não foi possível iniciar o pagamento.') : 'Não foi possível iniciar o pagamento.');
+      cover.refresh();
       setBusy(false);
       return;
     }
@@ -95,7 +105,7 @@ export default function DayUsePage() {
     setBusy(false);
     setConfirmLeave(false);
     if (fnErr) { setError(await fnError(fnErr, 'Não foi possível sair.')); return; }
-    setNotice(data?.refunded ? 'Você saiu do day use. O valor foi liberado/reembolsado no seu cartão.' : 'Você saiu do day use.');
+    setNotice(`Você saiu do day use.${data?.refunded ? ' O valor foi liberado/reembolsado no seu cartão.' : ''}${data?.plan ? ' Ele voltou para o saldo do seu plano.' : ''}`);
     load();
   }
 
@@ -151,8 +161,8 @@ export default function DayUsePage() {
   const open = wallMs(session.starts_at) - CLASS_ENROLL_CUTOFF_HOURS * 3600_000 > now;
   const canLeave = wallMs(session.starts_at) - DAY_USE_LEAVE_HOURS * 3600_000 > now;
   const left = du.capacity - du.enrolled_count;
-  const fee = classServiceFee(Number(du.price));
-  const total = Number(du.price) + fee;
+  const { free, fee, total } = priceWithPlan(Number(du.price), cover.quote);
+  const paid = joined ? Number(enrollment!.amount_paid) + Number(enrollment!.service_fee) : 0;
   const showBar = !joined && !cancelled;
   const plan = classPaymentPlan(session.starts_at, now);
 
@@ -179,9 +189,11 @@ export default function DayUsePage() {
               <p className="text-sm text-sky-700">
                 {myScheduled
                   ? <>Vaga garantida com o cartão salvo.</>
+                  : paid === 0
+                  ? enrollment!.due_lessons ? 'Falta pagar para manter a vaga.' : 'Incluído no seu plano. Bom jogo!'
                   : enrollment!.payment_held
-                  ? <>{formatBRL(Number(enrollment!.amount_paid) + Number(enrollment!.service_fee))} reservado no seu cartão. Cobrado só em <b>{plan.chargeAt}</b>.</>
-                  : `Pago ${formatBRL(Number(enrollment!.amount_paid) + Number(enrollment!.service_fee))}. Bom jogo!`}
+                  ? <>{formatBRL(paid)} reservado no seu cartão. Cobrado só em <b>{plan.chargeAt}</b>.</>
+                  : `Pago ${formatBRL(paid)}. Bom jogo!`}
               </p>
             </div>
           </div>
@@ -245,6 +257,7 @@ export default function DayUsePage() {
         )}
 
         {enrollment?.status === 'active' && <ScheduledStatusBanner payment={myScheduled} />}
+        {joined && <DueLessonsBanner enrollment={enrollment!} classId={du.id} dayUse />}
 
         <div className="bg-white rounded-2xl border border-gray-200 p-5 text-sm space-y-2">
           <p className="flex items-center gap-2 font-semibold text-gray-900"><Info className="w-4 h-4 text-sky-600" />Como funciona</p>
@@ -260,7 +273,7 @@ export default function DayUsePage() {
             <button onClick={() => setConfirmLeave(true)} className="w-full py-3 text-sm font-semibold text-red-600">Sair do day use</button>
           ) : (
             <div className="bg-white border border-red-200 rounded-2xl p-4 space-y-3">
-              <p className="flex gap-2 text-sm text-gray-700"><AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />Você perde a vaga e o valor volta inteiro para o seu cartão.</p>
+              <p className="flex gap-2 text-sm text-gray-700"><AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />{paid === 0 ? 'Você perde a vaga e o day use volta para o saldo do seu plano.' : 'Você perde a vaga e o valor volta inteiro para o seu cartão.'}</p>
               <div className="flex gap-2">
                 <button onClick={() => setConfirmLeave(false)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700">Voltar</button>
                 <button onClick={leave} disabled={busy} className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-sm font-bold disabled:opacity-60">{busy ? 'Saindo…' : 'Confirmar'}</button>
@@ -282,17 +295,19 @@ export default function DayUsePage() {
           ) : (
             <>
               <div className="flex items-baseline justify-between mb-2 text-sm">
-                <span className="text-gray-500 flex items-center gap-2 flex-wrap"><SportTag sport={du.sport_type} />{formatBRL(Number(du.price))} + taxa {formatBRL(fee)}</span>
+                <span className="text-gray-500 flex items-center gap-2 flex-wrap"><SportTag sport={du.sport_type} />{free ? 'Day use no seu plano' : <>{formatBRL(Number(du.price))} + taxa {formatBRL(fee)}</>}</span>
                 <span className="text-lg font-bold text-gray-900">{formatBRL(total)}</span>
               </div>
+              <PlanLine quote={cover.quote} />
               <p className="text-xs text-gray-500 mb-2">
-                {plan.hold
+                {free ? <>Saindo até <b className="text-gray-700">{plan.leaveUntil}</b>, ele volta para o seu saldo.</> : plan.hold
                   ? <>O valor fica reservado no cartão e só é cobrado em <b className="text-gray-700">{plan.chargeAt}</b>. Desistência sem custo até {plan.leaveUntil}.</>
                   : <>Nada é cobrado agora: seu cartão fica salvo. Em <b className="text-gray-700">{plan.holdOn}</b> reservamos o valor e ele é cobrado em {plan.chargeAt}. Desistência sem custo até {plan.leaveUntil}.</>}
               </p>
-              <button onClick={join} disabled={busy} className="w-full bg-sky-600 text-white py-3.5 rounded-xl font-bold hover:bg-sky-700 disabled:opacity-60">
-                {busy ? 'Abrindo pagamento…' : `Entrar no day use · ${formatBRL(total)}`}
+              <button onClick={join} disabled={busy || !cover.ready} className="w-full bg-sky-600 text-white py-3.5 rounded-xl font-bold hover:bg-sky-700 disabled:opacity-60">
+                {busy ? (free ? 'Entrando…' : 'Abrindo pagamento…') : free ? 'Entrar com o plano' : `Entrar no day use · ${formatBRL(total)}`}
               </button>
+              {cover.failed && <p className="mt-2 text-xs text-red-600">Não foi possível conferir seu plano. Recarregue a página.</p>}
             </>
           )}
         </div>

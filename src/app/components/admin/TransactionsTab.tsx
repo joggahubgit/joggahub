@@ -54,7 +54,7 @@ export default function TransactionsTab() {
         </select>
         <select value={tipo} onChange={e => setTipo(e.target.value)} className={sel}>
           <option value="all">Todos os tipos</option>
-          {['Partida fechada', 'Partida aberta', 'Day use', 'Aula'].map(t => <option key={t}>{t}</option>)}
+          {['Partida fechada', 'Partida aberta', 'Day use', 'Aula', 'Mensalidade'].map(t => <option key={t}>{t}</option>)}
         </select>
         <select value={status} onChange={e => setStatus(e.target.value)} className={sel}>
           <option value="all">Todas as situações</option>
@@ -95,7 +95,7 @@ export default function TransactionsTab() {
                   <td className="px-2 py-2.5">
                     <p className="text-gray-900">{t.venue_name}</p>
                     <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${TIPO[t.tipo]?.color ?? ''}`}>{TIPO[t.tipo]?.label ?? t.tipo}</span>
-                    <span className="text-[11px] text-gray-400"> · {t.court_name}</span>
+                    {t.court_name !== '—' && <span className="text-[11px] text-gray-400"> · {t.court_name}</span>}
                   </td>
                   <td className="px-2 py-2.5">
                     <p className="text-gray-900">{t.player}</p>

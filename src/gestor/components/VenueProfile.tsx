@@ -1,7 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, MapPin, Phone, Clock, Mail, Check, X, Upload, Camera, Pencil, AlertCircle, Plus, Trash2, Calendar, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Save, MapPin, Phone, Clock, Mail, Check, X, Upload, Camera, Pencil, AlertCircle, Plus, Trash2, Calendar, ToggleLeft, ToggleRight, User, KeyRound } from 'lucide-react';
 import { ACTIVE_SPORTS, courtSports } from '@/app/lib/gameConfig';
 import { isValidDay, parseWeeklyHours, weeklyHoursText, type WeeklyHours } from '@/app/lib/openingHours';
+import {
+  AMENITIES, SPORT_TYPES, isCepOk, isEmail, joinAddress, joinPhone, orderedSports, parsePhone, splitAddress, uploadVenuePhoto,
+} from '@/app/lib/venueFields';
+import { AddressFields, PhoneFields } from '@/app/components/venue/VenueFields';
 import { supabase } from '@/lib/supabase-gestor';
 import { CreateSchedule } from './CreateSchedule';
 import { OpeningHoursEditor } from './OpeningHoursEditor';
@@ -11,52 +15,8 @@ interface Props {
   onVenueUpdated: (venue: any) => void;
 }
 
-const AMENITIES = ['Banheiro', 'Vestiário', 'Churrasqueira', 'Área para Festa', 'Estacionamento', 'Lanchonete', 'Iluminação'];
-const SPORT_TYPES = [
-  { id: 'society', label: 'Society' },
-  { id: 'futsal', label: 'Futsal' },
-  { id: 'football', label: 'Futebol' },
-  { id: 'futevolei', label: 'Futevôlei' },
-  { id: 'beach_tennis', label: 'Beach Tennis' },
-  { id: 'padel', label: 'Padel' },
-  { id: 'volleyball', label: 'Vôlei' },
-  { id: 'basketball', label: 'Basquete' },
-];
-
-async function uploadPhoto(file: File, venueId: string, index: number): Promise<string | null> {
-  const ext = file.name.split('.').pop();
-  const path = `${venueId}/${Date.now()}_${index}.${ext}`;
-  const { error } = await supabase.storage.from('venue-photos').upload(path, file, { upsert: true });
-  if (error) { console.error('Upload error:', error); return null; }
-  const { data } = supabase.storage.from('venue-photos').getPublicUrl(path);
-  return data.publicUrl;
-}
-
-/** Parse a stored phone like "+55 (11) 99999-9999" into parts */
-function parsePhone(raw: string) {
-  const ddiMatch = raw.match(/^(\+\d+)/);
-  const dddMatch = raw.match(/\((\d{1,3})\)/);
-  const numMatch = raw.replace(/^(\+\d+)\s*/, '').replace(/\(\d+\)\s*/, '');
-  return {
-    ddi: ddiMatch?.[1] ?? '+55',
-    ddd: dddMatch?.[1] ?? '',
-    number: numMatch.trim(),
-  };
-}
-
-function formatDdd(v: string) { return v.replace(/\D/g, '').slice(0, 2); }
-function formatPhoneNumber(v: string, ddi: string) {
-  const d = v.replace(/\D/g, '');
-  if (ddi === '+55') {
-    const s = d.slice(0, 9);
-    return s.length > 5 ? `${s.slice(0, 5)}-${s.slice(5)}` : s;
-  }
-  return d.slice(0, 10);
-}
-function formatCep(v: string) {
-  const d = v.replace(/\D/g, '').slice(0, 8);
-  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
-}
+const inputClass = 'w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none text-sm';
+const labelClass = 'block text-sm font-medium text-gray-700 mb-1';
 
 export function VenueProfile({ venue, onVenueUpdated }: Props) {
   const [isEditing, setIsEditing] = useState(false);
@@ -70,21 +30,19 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
   const [description, setDescription] = useState('');
   const [hours, setHours] = useState<WeeklyHours | null>(null);
 
-  // Phone parts
-  const [phoneDdi, setPhoneDdi] = useState('+55');
-  const [phoneDdd, setPhoneDdd] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const phone = !phoneNumber ? '' : phoneDdd ? `${phoneDdi} (${phoneDdd}) ${phoneNumber}` : `${phoneDdi} ${phoneNumber}`;
+  const [phoneParts, setPhoneParts] = useState(() => parsePhone(''));
+  const [addressParts, setAddressParts] = useState(() => splitAddress(null));
 
-  // Address parts
-  const [cep, setCep] = useState('');
-  const [cepLoading, setCepLoading] = useState(false);
-  const [cepError, setCepError] = useState('');
-  const [addressStreet, setAddressStreet] = useState('');
-  const [addressNumber, setAddressNumber] = useState('');
-  const [addressNeighborhood, setAddressNeighborhood] = useState('');
-  const [city, setCity] = useState('');
-  const address = [addressStreet, addressNumber, addressNeighborhood].filter(Boolean).join(', ');
+  // ── Conta do gestor ───────────────────────────────────────
+  const [account, setAccount] = useState<{ id: string; login: string; name: string } | null>(null);
+  const [managerName, setManagerName] = useState('');
+  useEffect(() => {
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) return;
+      const { data } = await supabase.from('profiles').select('name').eq('id', user.id).maybeSingle();
+      setAccount({ id: user.id, login: user.email ?? '', name: data?.name ?? '' });
+    });
+  }, []);
 
   // ── Photos ────────────────────────────────────────────────
   const [images, setImages] = useState<string[]>([]);
@@ -137,19 +95,9 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     setHours(parseWeeklyHours(venue?.weekly_hours));
     setSaveError('');
 
-    // Parse phone
-    const parsed = parsePhone(venue?.phone ?? '');
-    setPhoneDdi(parsed.ddi);
-    setPhoneDdd(parsed.ddd);
-    setPhoneNumber(parsed.number);
-
-    // Address: best effort — put existing address in street field
-    setAddressStreet(venue?.address ?? '');
-    setAddressNumber('');
-    setAddressNeighborhood('');
-    setCity(venue?.city ?? '');
-    setCep('');
-    setCepError('');
+    setManagerName(account?.name ?? '');
+    setPhoneParts(parsePhone(venue?.phone));
+    setAddressParts(splitAddress(venue));
 
     // Courts
     setEditCourts(courts.map(c => ({
@@ -168,27 +116,6 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     setIsEditing(false);
     setNewPhotos([]);
     setNewPreviews([]);
-    setCepError('');
-  }
-
-  // ── CEP lookup ────────────────────────────────────────────
-  async function handleCepBlur() {
-    const raw = cep.replace(/\D/g, '');
-    if (raw.length !== 8) return;
-    setCepLoading(true);
-    setCepError('');
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${raw}/json/`);
-      const data = await res.json();
-      if (data.erro) { setCepError('CEP não encontrado.'); return; }
-      setAddressStreet(data.logradouro ?? '');
-      setAddressNeighborhood(data.bairro ?? '');
-      setCity(data.localidade ?? '');
-    } catch {
-      setCepError('Erro ao buscar CEP.');
-    } finally {
-      setCepLoading(false);
-    }
   }
 
   // ── Photo handlers ────────────────────────────────────────
@@ -237,13 +164,16 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     if (hours?.some(d => d && !isValidDay(d))) { setSaveError('Confira o horário de funcionamento: o fechamento precisa ser depois da abertura.'); return; }
     const noSport = editCourts.findIndex(c => !c.toDelete && c.sports.length === 0);
     if (noSport >= 0) { setSaveError(`Escolha pelo menos uma modalidade para "${editCourts[noSport].name || `Quadra ${noSport + 1}`}".`); return; }
+    if (!isCepOk(addressParts.cep)) { setSaveError('Confira o CEP: são 8 números.'); return; }
+    if (email.trim() && !isEmail(email)) { setSaveError('Confira o email público.'); return; }
+    if (account && managerName.trim().length < 2) { setSaveError('Informe o nome do gestor.'); return; }
     setSaveError('');
     setSaving(true);
 
     // Upload new photos
     const uploadedUrls: string[] = [];
     for (let i = 0; i < newPhotos.length; i++) {
-      const url = await uploadPhoto(newPhotos[i], venue.id, images.length + i);
+      const url = await uploadVenuePhoto(supabase, newPhotos[i], venue.id, images.length + i);
       if (url) uploadedUrls.push(url);
     }
     const finalImages = [...images, ...uploadedUrls];
@@ -252,21 +182,27 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     const { data: updatedVenue, error: venueError } = await supabase
       .from('venues')
       .update({
-        name, email, phone, address, city, description,
+        name, email: email.trim(), phone: joinPhone(phoneParts), description,
+        address: joinAddress(addressParts), city: addressParts.city.trim(), cep: addressParts.cep || null,
         ...(hours ? { weekly_hours: hours, opening_hours: weeklyHoursText(hours) } : {}),
       })
       .eq('id', venue.id)
       .select().single();
     if (venueError) { setSaveError(`Não foi possível salvar: ${venueError.message}`); setSaving(false); return; }
 
+    if (account && managerName.trim() !== account.name) {
+      const { error } = await supabase.from('profiles').update({ name: managerName.trim() }).eq('id', account.id);
+      if (error) { setSaveError(`Não foi possível salvar o nome do gestor: ${error.message}`); setSaving(false); return; }
+      setAccount({ ...account, name: managerName.trim() });
+    }
+
     // Process courts
     const courtErrors: string[] = [];
     for (let i = 0; i < editCourts.length; i++) {
       const c = editCourts[i];
-      // A principal precisa ser uma das ativas: é por ela que os jogadores encontram a quadra.
       // Preço fica nos horários e o piso é sempre areia por enquanto: não se editam aqui.
-      const main = c.sports.find(s => ACTIVE_SPORTS.includes(s)) ?? c.sports[0];
-      const sportFields = { sport_type: main, sport_types: [main, ...c.sports.filter(s => s !== main)] };
+      const sports = orderedSports(c.sports);
+      const sportFields = { sport_type: sports[0], sport_types: sports };
       let error: { message: string } | null = null;
       if (c.toDelete && c.id) {
         ({ error } = await supabase.from('courts').update({ is_active: false }).eq('id', c.id));
@@ -397,81 +333,26 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                   className="w-full px-4 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none text-sm" />
               </div>
 
+              {/* Gestor */}
+              <div>
+                <label className={labelClass} htmlFor="manager-name">Nome do gestor</label>
+                <input id="manager-name" type="text" value={managerName} onChange={e => setManagerName(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="login-email">Email de login</label>
+                <input id="login-email" type="email" value={account?.login ?? ''} readOnly className={`${inputClass} bg-gray-50 text-gray-500`} />
+                <p className="text-xs text-gray-400 mt-1">Não aparece para os jogadores. Para trocar, fale com a JoggaHub.</p>
+              </div>
+
               {/* Email */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                  className="w-full px-4 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none text-sm" />
+                <label className={labelClass} htmlFor="public-email">Email público</label>
+                <input id="public-email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="contato@suaarena.com.br" className={inputClass} />
+                <p className="text-xs text-gray-400 mt-1">Aparece para os jogadores na página da arena.</p>
               </div>
 
-              {/* Telefone */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Telefone</label>
-                <div className="flex gap-2">
-                  <select value={phoneDdi} onChange={e => { setPhoneDdi(e.target.value); setPhoneNumber(''); }}
-                    className="px-2 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none bg-white text-sm flex-shrink-0">
-                    <option value="+55">🇧🇷 +55</option>
-                    <option value="+353">🇮🇪 +353</option>
-                  </select>
-                  <div className="relative w-20 flex-shrink-0">
-                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">(</span>
-                    <input type="text" inputMode="numeric" value={phoneDdd} onChange={e => setPhoneDdd(formatDdd(e.target.value))}
-                      placeholder="11"
-                      className="w-full pl-5 pr-4 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm text-center" />
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">)</span>
-                  </div>
-                  <input type="text" inputMode="numeric" value={phoneNumber}
-                    onChange={e => setPhoneNumber(formatPhoneNumber(e.target.value, phoneDdi))}
-                    placeholder={phoneDdi === '+55' ? '9 9999-9999' : '000 000 0000'}
-                    className="flex-1 px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm" />
-                </div>
-              </div>
-
-              {/* CEP */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">CEP</label>
-                <div className="relative">
-                  <input type="text" inputMode="numeric" value={cep}
-                    onChange={e => setCep(formatCep(e.target.value))}
-                    onBlur={handleCepBlur}
-                    placeholder="00000-000" maxLength={9}
-                    className="w-full px-4 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm pr-24" />
-                  {cepLoading && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">buscando...</span>}
-                </div>
-                {cepError && <p className="text-red-500 text-xs mt-1">{cepError}</p>}
-              </div>
-
-              {/* Rua + Número */}
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Rua</label>
-                  <input type="text" value={addressStreet} onChange={e => setAddressStreet(e.target.value)}
-                    placeholder="Preenchido pelo CEP"
-                    className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm" />
-                </div>
-                <div className="w-24 flex-shrink-0">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Número</label>
-                  <input type="text" value={addressNumber} onChange={e => setAddressNumber(e.target.value)}
-                    placeholder="123"
-                    className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm" />
-                </div>
-              </div>
-
-              {/* Bairro + Cidade */}
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Bairro</label>
-                  <input type="text" value={addressNeighborhood} onChange={e => setAddressNeighborhood(e.target.value)}
-                    placeholder="Preenchido pelo CEP"
-                    className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm" />
-                </div>
-                <div className="flex-1">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Cidade</label>
-                  <input type="text" value={city} onChange={e => setCity(e.target.value)}
-                    placeholder="Preenchido pelo CEP"
-                    className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm bg-gray-50" />
-                </div>
-              </div>
+              <PhoneFields value={phoneParts} onChange={setPhoneParts} input={inputClass} label={labelClass} />
+              <AddressFields value={addressParts} onChange={setAddressParts} input={inputClass} label={labelClass} />
 
               {/* Horário de funcionamento */}
               <div>
@@ -491,9 +372,11 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
           ) : (
             <div className="space-y-3">
               {[
-                { icon: <Mail className="w-4 h-4 text-purple-500" />, label: 'Email', value: venue?.email },
+                { icon: <User className="w-4 h-4 text-purple-500" />, label: 'Nome do gestor', value: account?.name },
+                { icon: <KeyRound className="w-4 h-4 text-purple-500" />, label: 'Email de login', value: account?.login },
+                { icon: <Mail className="w-4 h-4 text-purple-500" />, label: 'Email público', value: venue?.email },
                 { icon: <Phone className="w-4 h-4 text-purple-500" />, label: 'Telefone', value: venue?.phone },
-                { icon: <MapPin className="w-4 h-4 text-purple-500" />, label: 'Endereço', value: venue?.address ? `${venue.address}${venue.city ? ', ' + venue.city : ''}` : null },
+                { icon: <MapPin className="w-4 h-4 text-purple-500" />, label: 'Endereço', value: venue?.address ? `${venue.address}${venue.city ? ', ' + venue.city : ''}${venue.cep ? `\nCEP ${venue.cep}` : ''}` : null },
                 { icon: <Clock className="w-4 h-4 text-purple-500" />, label: 'Horário de funcionamento', value: venue?.opening_hours },
               ].map(({ icon, label, value }) => (
                 <div key={label} className={`flex items-start gap-3 p-3 rounded-xl ${value ? 'bg-gray-50' : 'bg-amber-50 border border-amber-100'}`}>

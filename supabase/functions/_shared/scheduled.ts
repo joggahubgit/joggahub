@@ -255,6 +255,22 @@ export async function cancelTarget(stripe: Stripe, db: Db, sp: ScheduledPayment)
   return 'Um jogador perdeu a vaga numa partida: o pagamento não foi concluído.';
 }
 
+/** Libera (retido) ou reembolsa (cobrado) cada pagamento. false se algum falhou. */
+export async function releasePayments(stripe: Stripe, piIds: string[], key: string): Promise<boolean> {
+  let ok = true;
+  for (const id of piIds) {
+    try {
+      const pi = await stripe.paymentIntents.retrieve(id);
+      if (pi.status === 'succeeded') await stripe.refunds.create({ payment_intent: id }, { idempotencyKey: `${key}-${id}` });
+      else if (pi.status !== 'canceled') await stripe.paymentIntents.cancel(id);
+    } catch (e) {
+      ok = false;
+      console.error('[release] REFUND FAILED — reembolsar manualmente', id, e);
+    }
+  }
+  return ok;
+}
+
 // ── Avisos ───────────────────────────────────────────────────────────────────
 
 export const siteUrl = () => (Deno.env.get('SITE_URL') ?? 'https://joggahub.com.br').replace(/\/$/, '');

@@ -1,26 +1,80 @@
-// Arenas: lista, cadastro de arena nova (gestor + clube + quadras), edição de
-// dados, dados bancários (PIX) e regra de repasse, quadras ativas/inativas.
+// Arenas: lista, cadastro de arena nova e edição de tudo o que o gestor edita,
+// mais dados bancários (PIX), regra de repasse e taxa das mensalidades.
 import { useCallback, useEffect, useState } from 'react';
-import { Building2, ChevronDown, ChevronUp, Loader2, Plus, Trash2, X, Copy, CheckCircle } from 'lucide-react';
-import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
+import { Building2, ChevronDown, ChevronUp, Loader2, Plus, X, Copy, CheckCircle, KeyRound } from 'lucide-react';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { brl } from './shared';
+import { ArenaFields, CourtFields, ManagerFields, PayoutFields, PhotosAndAmenities, useVenueForm, type Venue } from './VenueForm';
 
-interface Court { id: string; name: string; sport_type: string; price_per_hour: number; is_active: boolean }
-interface Venue {
-  id: string; name: string; city: string | null; address: string | null; phone: string | null; email: string | null;
-  created_at: string; admin_email: string | null; admin_last_sign_in: string | null; is_public?: boolean;
-  courts: Court[];
-  payout: { schedule: 'per_game' | 'weekly'; pix_key: string | null; account_holder: string | null; document: string | null };
-  month_club_paid: number; month_items: number;
+/** Chama uma função do servidor; o erro sai com a mensagem que ela devolveu. */
+async function invoke<T>(name: string, body: object): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (error) {
+    const res = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    throw new Error(res?.error ?? error.message);
+  }
+  return data as T;
+}
+async function updateVenue(id: string, data: object) {
+  const { error } = await supabase.rpc('admin_update_venue', { p_venue: id, p_data: data });
+  if (error) throw new Error(error.message);
 }
 
-const SPORT_LABELS: Record<string, string> = { futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis', society: 'Society', futsal: 'Futsal', football: 'Society' };
-const sportLabel = (s: string) => SPORT_LABELS[s] ?? s;
-// Só os esportes ativos no app; Society e Futsal ficam escondidos (ACTIVE_SPORTS)
-const SPORTS: [string, string][] = ACTIVE_SPORTS.map(s => [s, sportLabel(s)]);
-const input = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900/20';
-const label = 'block text-xs font-semibold text-gray-500 mb-1';
+/** Texto para mandar ao gestor; a senha só existe nesta tela. */
+function AccessMessage({ intro, email, password }: { intro: string; email: string; password: string | null }) {
+  const [copied, setCopied] = useState(false);
+  const text = `Olá! ${intro}\n\nAcesse o painel do gestor: ${window.location.origin}/gestor\nEmail: ${email}${password ? `\nSenha: ${password}` : '\nUse a senha que você já tem.'}`;
+  return (
+    <>
+      <pre className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-sm whitespace-pre-wrap font-sans">{text}</pre>
+      <button type="button" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true))} className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold flex items-center gap-1.5">
+        <Copy className="w-4 h-4" />{copied ? 'Copiado!' : 'Copiar mensagem'}
+      </button>
+    </>
+  );
+}
+
+interface NewAccess { gestorEmail: string; tempPassword: string }
+function ManagerPassword({ venueId, access, setAccess }: { venueId: string; access: NewAccess | null; setAccess: (a: NewAccess) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function generate() {
+    setBusy(true); setErr('');
+    try {
+      setAccess(await invoke<NewAccess>('admin-update-gestor', { venueId, resetPassword: true }));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false); setConfirming(false);
+  }
+
+  return (
+    <div className="space-y-2 !mt-3">
+      {confirming ? (
+        <div className="border border-gray-200 rounded-xl p-3 space-y-2">
+          <p className="text-sm text-gray-700">A senha atual deixa de funcionar. Gerar uma nova?</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setConfirming(false)} disabled={busy} className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold">Voltar</button>
+            <button type="button" onClick={generate} disabled={busy} className="px-3 py-1.5 rounded-lg bg-gray-900 text-white text-xs font-semibold disabled:opacity-60">{busy ? 'Gerando…' : 'Sim, gerar'}</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setConfirming(true)} className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold flex items-center gap-1.5 hover:bg-gray-50">
+          <KeyRound className="w-3.5 h-3.5" />Gerar nova senha
+        </button>
+      )}
+      {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
+      {access && !confirming && (
+        <>
+          <p className="text-xs text-gray-500">Envie ao gestor. A senha só aparece agora; depois, só gerando outra.</p>
+          <AccessMessage key={access.tempPassword} intro="Aqui está sua nova senha do JoggaHub." email={access.gestorEmail} password={access.tempPassword} />
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function VenuesTab() {
   const [venues, setVenues] = useState<Venue[] | null>(null);
@@ -30,7 +84,8 @@ export default function VenuesTab() {
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc('admin_venues');
-    if (e) setError(e.message);
+    if (e) { setError(e.message); setVenues(v => v ?? []); return; }
+    setError('');
     setVenues((data as Venue[]) ?? []);
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -47,248 +102,194 @@ export default function VenuesTab() {
       {venues === null ? (
         <p className="flex items-center justify-center gap-2 text-gray-400 py-16"><Loader2 className="w-5 h-5 animate-spin" />Carregando…</p>
       ) : venues.map(v => (
-        <VenueRow key={v.id} v={v} expanded={open === v.id} onToggle={() => setOpen(o => (o === v.id ? null : v.id))} onChanged={load} />
+        <VenueRow key={v.id} v={v} expanded={open === v.id} onToggle={() => setOpen(o => (o === v.id ? null : v.id))} reload={load} />
       ))}
-      {creating && <CreateVenueModal onClose={() => setCreating(false)} onCreated={() => { load(); }} />}
+      {creating && <CreateVenueModal onClose={() => setCreating(false)} onCreated={load} />}
     </div>
   );
 }
 
-function VenueRow({ v, expanded, onToggle, onChanged }: { v: Venue; expanded: boolean; onToggle: () => void; onChanged: () => void }) {
-  const [form, setForm] = useState({
-    name: v.name, city: v.city ?? '', address: v.address ?? '', phone: v.phone ?? '', email: v.email ?? '',
-    schedule: v.payout.schedule, pix_key: v.payout.pix_key ?? '', account_holder: v.payout.account_holder ?? '', document: v.payout.document ?? '',
-  });
+function VenueRow({ v, expanded, onToggle, reload }: { v: Venue; expanded: boolean; onToggle: () => void; reload: () => Promise<void> }) {
+  // Depois de salvar, o formulário recomeça dos dados do banco (quadra nova já com id)
+  const [version, setVersion] = useState(0);
   const [msg, setMsg] = useState('');
-  const [err, setErr] = useState('');
-  const [newCourt, setNewCourt] = useState({ name: '', sport: 'futevolei', price: '' });
-  const set = (k: keyof typeof form, val: string) => setForm(f => ({ ...f, [k]: val }));
+  // Fica aqui para a senha não sumir quando o formulário recomeça
+  const [access, setAccess] = useState<NewAccess | null>(null);
   const active = v.courts.filter(c => c.is_active).length;
-  const missingPix = !v.payout.pix_key;
-
-  async function save() {
-    setErr(''); setMsg('');
-    const { error } = await supabase.rpc('admin_update_venue', { p_venue: v.id, p_data: form });
-    if (error) { setErr(error.message); return; }
-    setMsg('Dados salvos.'); onChanged();
-  }
-  async function togglePublic() {
-    setErr(''); setMsg('');
-    const { error } = await supabase.rpc('admin_set_venue_public', { p_venue: v.id, p_public: v.is_public === false });
-    if (error) { setErr(error.message); return; }
-    setMsg(v.is_public === false ? 'Arena visível ao público.' : 'Arena escondida do público.'); onChanged();
-  }
-  async function toggleCourt(c: Court) {
-    const { error } = await supabase.rpc('admin_set_court_active', { p_court: c.id, p_active: !c.is_active });
-    if (error) setErr(error.message); else onChanged();
-  }
-  async function addCourt() {
-    setErr('');
-    const { error } = await supabase.rpc('admin_add_court', { p_venue: v.id, p_name: newCourt.name, p_sport: newCourt.sport, p_price: Number(newCourt.price.replace(',', '.')) || 0 });
-    if (error) { setErr(error.message); return; }
-    setNewCourt({ name: '', sport: 'futevolei', price: '' }); onChanged();
-  }
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200">
-      <button onClick={onToggle} className="w-full text-left p-5 flex flex-wrap items-center gap-4">
+      <button onClick={() => { setMsg(''); onToggle(); }} className="w-full text-left p-5 flex flex-wrap items-center gap-4">
         <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center"><Building2 className="w-5 h-5 text-gray-500" /></div>
         <div className="flex-1 min-w-[200px]">
           <p className="font-bold text-gray-900">{v.name}</p>
-          <p className="text-xs text-gray-500">{v.city ?? 'Sem cidade'} · {active} {active === 1 ? 'quadra ativa' : 'quadras ativas'} · gestor {v.admin_email ?? '—'}</p>
+          <p className="text-xs text-gray-500">{v.city || 'Sem cidade'} · {active} {active === 1 ? 'quadra ativa' : 'quadras ativas'} · gestor {v.admin_name || v.admin_email || '—'}</p>
         </div>
         {v.is_public === false && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Escondida do público</span>}
-        {missingPix && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Sem chave PIX</span>}
+        {!v.payout.pix_key && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Sem chave PIX</span>}
         <div className="text-right">
           <p className="text-[11px] text-gray-400 uppercase tracking-wide">Clube no mês</p>
           <p className="font-semibold tabular-nums">{brl(Number(v.month_club_paid))}</p>
         </div>
         {expanded ? <ChevronUp className="w-5 h-5 text-gray-400" /> : <ChevronDown className="w-5 h-5 text-gray-400" />}
       </button>
-
       {expanded && (
-        <div className="border-t border-gray-100 p-5 grid lg:grid-cols-2 gap-6">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 p-3">
-              <div>
-                <p className="text-sm font-semibold text-gray-900">{v.is_public === false ? 'Escondida do público' : 'Visível ao público'}</p>
-                <p className="text-xs text-gray-500">{v.is_public === false
-                  ? 'Não aparece na busca nem nas listas, e não aceita pagamento pelo app.'
-                  : 'Aparece na busca e recebe reservas pelo app.'}</p>
-              </div>
-              <button onClick={togglePublic} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 flex-shrink-0">
-                {v.is_public === false ? 'Mostrar' : 'Esconder'}
-              </button>
-            </div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Dados da arena</p>
-            <div><label className={label}>Nome</label><input className={input} value={form.name} onChange={e => set('name', e.target.value)} /></div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><label className={label}>Cidade</label><input className={input} value={form.city} onChange={e => set('city', e.target.value)} placeholder="São Paulo" /></div>
-              <div><label className={label}>Telefone</label><input className={input} value={form.phone} onChange={e => set('phone', e.target.value)} /></div>
-            </div>
-            <div><label className={label}>Endereço</label><input className={input} value={form.address} onChange={e => set('address', e.target.value)} /></div>
-            <div><label className={label}>Email de contato</label><input className={input} value={form.email} onChange={e => set('email', e.target.value)} /></div>
-            <p className="text-[11px] text-gray-400">
-              Gestor: {v.admin_email ?? '—'} · último acesso {v.admin_last_sign_in ? new Date(v.admin_last_sign_in).toLocaleDateString('pt-BR') : 'nunca'} · cadastrada em {new Date(v.created_at).toLocaleDateString('pt-BR')}
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Repasse</p>
-            <div>
-              <label className={label}>Regra</label>
-              <select className={input} value={form.schedule} onChange={e => set('schedule', e.target.value)}>
-                <option value="per_game">Por partida (logo depois que acontece)</option>
-                <option value="weekly">Semanal (segunda, jogos da semana anterior)</option>
-              </select>
-            </div>
-            <div><label className={label}>Chave PIX</label><input className={input} value={form.pix_key} onChange={e => set('pix_key', e.target.value)} placeholder="CNPJ, email, telefone ou chave aleatória" /></div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><label className={label}>Titular da conta</label><input className={input} value={form.account_holder} onChange={e => set('account_holder', e.target.value)} /></div>
-              <div><label className={label}>CPF/CNPJ do titular</label><input className={input} value={form.document} onChange={e => set('document', e.target.value)} /></div>
-            </div>
-            <div className="flex items-center gap-3 pt-1">
-              <button onClick={save} className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold">Salvar dados</button>
-              {msg && <span className="text-sm text-green-700 flex items-center gap-1"><CheckCircle className="w-4 h-4" />{msg}</span>}
-            </div>
-          </div>
-
-          <div className="lg:col-span-2 space-y-2">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Quadras</p>
-            <div className="border border-gray-100 rounded-xl divide-y divide-gray-100">
-              {v.courts.map(c => (
-                <div key={c.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-                  <span className={`flex-1 ${c.is_active ? 'text-gray-900' : 'text-gray-400 line-through'}`}>{c.name}</span>
-                  <span className="text-gray-500 w-24">{sportLabel(c.sport_type)}</span>
-                  <span className="text-gray-500 w-24 tabular-nums">{brl(Number(c.price_per_hour))}/h</span>
-                  <button onClick={() => toggleCourt(c)} className={`text-xs font-semibold px-2 py-1 rounded-lg ${c.is_active ? 'text-red-600 hover:bg-red-50' : 'text-green-700 hover:bg-green-50'}`}>
-                    {c.is_active ? 'Desativar' : 'Reativar'}
-                  </button>
-                </div>
-              ))}
-              <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <input className={`${input} flex-1 min-w-[140px]`} placeholder="Nova quadra (ex.: Quadra 2)" value={newCourt.name} onChange={e => setNewCourt(n => ({ ...n, name: e.target.value }))} />
-                <select className={`${input} w-32`} value={newCourt.sport} onChange={e => setNewCourt(n => ({ ...n, sport: e.target.value }))}>
-                  {SPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select>
-                <input className={`${input} w-28`} placeholder="R$/hora" inputMode="decimal" value={newCourt.price} onChange={e => setNewCourt(n => ({ ...n, price: e.target.value }))} />
-                <button onClick={addCourt} className="px-3 py-2 rounded-lg border border-gray-200 text-sm font-semibold flex items-center gap-1"><Plus className="w-4 h-4" />Adicionar</button>
-              </div>
-            </div>
-            <p className="text-[11px] text-gray-400">Quadra desativada some para os jogadores; reservas já feitas continuam valendo.</p>
-          </div>
-          {err && <p className="lg:col-span-2 text-sm text-red-600">{err}</p>}
-        </div>
+        <VenueEditor key={version} v={v} msg={msg} setMsg={setMsg} reload={reload} access={access} setAccess={setAccess}
+          onSaved={async () => { await reload(); setMsg('Dados salvos.'); setVersion(n => n + 1); }} />
       )}
     </div>
   );
 }
 
-// ── Cadastrar arena nova ────────────────────────────────────────────────────
-function CreateVenueModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const [f, setF] = useState({
-    name: '', city: '', address: '', phone: '', gestorName: '', gestorEmail: '',
-    schedule: 'per_game', pixKey: '', accountHolder: '', document: '',
-  });
-  const [courts, setCourts] = useState([{ name: 'Quadra 1', sport_type: 'futevolei', price_per_hour: '' }]);
+function VenueEditor({ v, msg, setMsg, reload, onSaved, access, setAccess }: {
+  access: NewAccess | null; setAccess: (a: NewAccess) => void;
+  v: Venue; msg: string; setMsg: (m: string) => void; reload: () => Promise<void>; onSaved: () => Promise<void>;
+}) {
+  const form = useVenueForm(v);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [done, setDone] = useState<{ gestorEmail: string; tempPassword: string | null; existingAccount: boolean } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const set = (k: keyof typeof f, v: string) => setF(x => ({ ...x, [k]: v }));
+
+  async function save() {
+    const problem = form.error();
+    setMsg('');
+    setErr(problem ?? '');
+    if (problem) return;
+    setBusy(true);
+    try {
+      const { f } = form;
+      const login = f.loginEmail.trim().toLowerCase();
+      const manager = {
+        ...(f.gestorName.trim() !== (v.admin_name ?? '') ? { name: f.gestorName.trim() } : {}),
+        ...(login !== (v.admin_email ?? '').toLowerCase() ? { email: login } : {}),
+      };
+      const images = await form.uploadPhotos(v.id);
+      if (v.admin_email && Object.keys(manager).length) await invoke('admin-update-gestor', { venueId: v.id, ...manager });
+      await updateVenue(v.id, {
+        ...form.data(), ...(images ? { images } : {}),
+        schedule: f.schedule, pix_key: f.pixKey, account_holder: f.accountHolder, document: f.document, membership_fee_percent: form.fee(),
+      });
+      await onSaved();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function togglePublic() {
+    setErr(''); setMsg('');
+    const { error } = await supabase.rpc('admin_set_venue_public', { p_venue: v.id, p_public: v.is_public === false });
+    if (error) { setErr(error.message); return; }
+    setMsg(v.is_public === false ? 'Arena visível ao público.' : 'Arena escondida do público.');
+    await reload();
+  }
+
+  return (
+    <div className="border-t border-gray-100">
+      <div className="p-5 grid lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 p-3">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">{v.is_public === false ? 'Escondida do público' : 'Visível ao público'}</p>
+              <p className="text-xs text-gray-500">{v.is_public === false
+                ? 'Não aparece na busca nem nas listas, e não aceita pagamento pelo app.'
+                : 'Aparece na busca e recebe reservas pelo app.'}</p>
+            </div>
+            <button onClick={togglePublic} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 flex-shrink-0">
+              {v.is_public === false ? 'Mostrar' : 'Esconder'}
+            </button>
+          </div>
+          <ArenaFields form={form} />
+        </div>
+        <div className="space-y-6">
+          <div>
+            <ManagerFields form={form} />
+            {v.admin_email && <ManagerPassword venueId={v.id} access={access} setAccess={setAccess} />}
+          </div>
+          <PayoutFields form={form} />
+          <CourtFields form={form} />
+          <PhotosAndAmenities form={form} />
+        </div>
+      </div>
+      <div className="border-t border-gray-100 px-5 py-4 flex flex-wrap items-center gap-3">
+        <button onClick={save} disabled={busy} className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold disabled:opacity-60">{busy ? 'Salvando…' : 'Salvar dados'}</button>
+        {msg && !err && <span className="text-sm text-green-700 flex items-center gap-1"><CheckCircle className="w-4 h-4" />{msg}</span>}
+        {err && <span role="alert" className="text-sm text-red-600">{err}</span>}
+        <span className="text-[11px] text-gray-400 ml-auto">
+          Último acesso do gestor: {v.admin_last_sign_in ? new Date(v.admin_last_sign_in).toLocaleDateString('pt-BR') : 'nunca'} · cadastrada em {new Date(v.created_at).toLocaleDateString('pt-BR')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ── Cadastrar arena nova ────────────────────────────────────────────────────
+interface Created { venueId: string; gestorEmail: string; tempPassword: string | null; existingAccount: boolean; warning?: string | null }
+
+function CreateVenueModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const form = useVenueForm();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState<Created | null>(null);
 
   async function submit() {
-    setBusy(true); setErr('');
-    const { data, error } = await supabase.functions.invoke('admin-create-venue', {
-      body: { ...f, courts: courts.map(c => ({ ...c, price_per_hour: Number(String(c.price_per_hour).replace(',', '.')) || 0 })) },
-    });
-    setBusy(false);
-    if (error) {
-      const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
-      setErr(body?.error ?? error.message); return;
+    const problem = form.error();
+    setErr(problem ?? '');
+    if (problem) return;
+    setBusy(true);
+    const { f } = form;
+    let created: Created;
+    try {
+      created = await invoke<Created>('admin-create-venue', {
+        ...form.data(), gestorName: f.gestorName, gestorEmail: f.loginEmail,
+        schedule: f.schedule, pixKey: f.pixKey, accountHolder: f.accountHolder, document: f.document, membershipFeePercent: form.fee(),
+      });
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+      return;
     }
-    setDone(data as { gestorEmail: string; tempPassword: string | null; existingAccount: boolean });
+    // A arena já existe: se a foto falhar, avisa sem perder a senha inicial
+    try {
+      const images = await form.uploadPhotos(created.venueId);
+      if (images) await updateVenue(created.venueId, { images });
+    } catch {
+      created = { ...created, warning: [created.warning, 'As fotos não foram salvas. Abra a arena na lista e envie de novo.'].filter(Boolean).join(' ') };
+    }
+    setBusy(false);
+    setDone(created);
     onCreated();
   }
 
-  const loginUrl = `${window.location.origin}/gestor`;
-  const msgText = done ? `Olá! Sua arena já está no JoggaHub.\n\nAcesse o painel do gestor: ${loginUrl}\nEmail: ${done.gestorEmail}${done.tempPassword ? `\nSenha inicial: ${done.tempPassword}\n\nRecomendamos trocar a senha no primeiro acesso.` : '\nUse a senha que você já tem.'}` : '';
-
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
+    // Clicar fora não fecha: o formulário é longo e perderia tudo (inclusive a senha inicial)
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h3 className="text-lg font-bold">Cadastrar arena</h3>
-          <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5 text-gray-500" /></button>
+          <button onClick={onClose} aria-label="Fechar janela" className="p-1.5 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5 text-gray-500" /></button>
         </div>
 
         {done ? (
           <div className="p-6 space-y-4">
             <p className="flex items-center gap-2 text-green-700 font-semibold"><CheckCircle className="w-5 h-5" />Arena cadastrada!</p>
+            {done.warning && <p className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-xl p-3">{done.warning}</p>}
             <p className="text-sm text-gray-600">Envie estes dados de acesso ao gestor (WhatsApp ou email). {done.tempPassword ? 'A senha inicial só aparece agora.' : 'O gestor já tinha conta e vai usar a senha dele.'}</p>
-            <pre className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-sm whitespace-pre-wrap font-sans">{msgText}</pre>
-            <div className="flex gap-2">
-              <button onClick={() => { navigator.clipboard.writeText(msgText); setCopied(true); }} className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold flex items-center gap-1.5">
-                <Copy className="w-4 h-4" />{copied ? 'Copiado!' : 'Copiar mensagem'}
-              </button>
-              <button onClick={onClose} className="px-4 py-2 rounded-lg border border-gray-200 text-sm font-semibold">Fechar</button>
-            </div>
+            <AccessMessage intro="Sua arena já está no JoggaHub." email={done.gestorEmail} password={done.tempPassword} />
+            <button onClick={onClose} className="px-4 py-2 rounded-lg border border-gray-200 text-sm font-semibold">Fechar</button>
           </div>
         ) : (
           <>
-            <div className="overflow-y-auto flex-1 p-6 space-y-5">
-              <section className="space-y-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Arena</p>
-                <div><label className={label}>Nome da arena</label><input className={input} value={f.name} onChange={e => set('name', e.target.value)} placeholder="Ex.: Arena Beach Pinheiros" /></div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div><label className={label}>Cidade</label><input className={input} value={f.city} onChange={e => set('city', e.target.value)} placeholder="São Paulo" /></div>
-                  <div><label className={label}>Telefone</label><input className={input} value={f.phone} onChange={e => set('phone', e.target.value)} /></div>
-                </div>
-                <div><label className={label}>Endereço</label><input className={input} value={f.address} onChange={e => set('address', e.target.value)} /></div>
-              </section>
-
-              <section className="space-y-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Gestor (acesso ao painel)</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div><label className={label}>Nome</label><input className={input} value={f.gestorName} onChange={e => set('gestorName', e.target.value)} /></div>
-                  <div><label className={label}>Email</label><input className={input} type="email" value={f.gestorEmail} onChange={e => set('gestorEmail', e.target.value)} /></div>
-                </div>
-                <p className="text-[11px] text-gray-400">Se o email ainda não tem conta, criamos uma com senha inicial. Se já tem, ele usa a senha que já tem.</p>
-              </section>
-
-              <section className="space-y-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Quadras</p>
-                {courts.map((c, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <input className={`${input} flex-1`} value={c.name} onChange={e => setCourts(cs => cs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Nome da quadra" />
-                    <select className={`${input} w-32`} value={c.sport_type} onChange={e => setCourts(cs => cs.map((x, j) => (j === i ? { ...x, sport_type: e.target.value } : x)))}>
-                      {SPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                    </select>
-                    <input className={`${input} w-28`} inputMode="decimal" value={c.price_per_hour} onChange={e => setCourts(cs => cs.map((x, j) => (j === i ? { ...x, price_per_hour: e.target.value } : x)))} placeholder="R$/hora" />
-                    {courts.length > 1 && <button onClick={() => setCourts(cs => cs.filter((_, j) => j !== i))} className="p-2 text-gray-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>}
-                  </div>
-                ))}
-                <button onClick={() => setCourts(cs => [...cs, { name: `Quadra ${cs.length + 1}`, sport_type: cs[cs.length - 1]?.sport_type ?? 'futevolei', price_per_hour: cs[cs.length - 1]?.price_per_hour ?? '' }])}
-                  className="text-sm font-semibold text-gray-700 flex items-center gap-1"><Plus className="w-4 h-4" />Adicionar quadra</button>
-              </section>
-
-              <section className="space-y-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Repasse</p>
-                <select className={input} value={f.schedule} onChange={e => set('schedule', e.target.value)}>
-                  <option value="per_game">Por partida (logo depois que acontece)</option>
-                  <option value="weekly">Semanal (segunda, jogos da semana anterior)</option>
-                </select>
-                <input className={input} value={f.pixKey} onChange={e => set('pixKey', e.target.value)} placeholder="Chave PIX (pode preencher depois)" />
-                <div className="grid grid-cols-2 gap-2">
-                  <input className={input} value={f.accountHolder} onChange={e => set('accountHolder', e.target.value)} placeholder="Titular da conta" />
-                  <input className={input} value={f.document} onChange={e => set('document', e.target.value)} placeholder="CPF/CNPJ do titular" />
-                </div>
-              </section>
-              {err && <p className="text-sm text-red-600">{err}</p>}
+            <div className="overflow-y-auto flex-1 p-6 space-y-6">
+              <ArenaFields form={form} />
+              <ManagerFields form={form} />
+              <CourtFields form={form} />
+              <PhotosAndAmenities form={form} />
+              <PayoutFields form={form} />
             </div>
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2">
+            <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-end gap-2">
+              {err && <p role="alert" className="text-sm text-red-600 mr-auto">{err}</p>}
               <button onClick={onClose} className="px-4 py-2 rounded-lg border border-gray-200 text-sm font-semibold">Cancelar</button>
-              <button onClick={submit} disabled={busy} className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold disabled:opacity-60">
+              <button onClick={submit} disabled={busy} className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold disabled:opacity-60 flex-shrink-0">
                 {busy ? 'Cadastrando…' : 'Cadastrar arena'}
               </button>
             </div>

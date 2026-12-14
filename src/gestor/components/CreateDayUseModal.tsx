@@ -7,6 +7,7 @@ import { classServiceFee, formatBRL, formatSessionDate } from '@/app/lib/classSc
 import { localDateStr } from './ScheduleGrid';
 import { brNow } from '@/app/lib/wallClock';
 import { CourtSportField, useCourtSport } from './CourtSportField';
+import { AcceptsPlansField, saveAcceptsPlans, useVenueHasPlans } from './AcceptsPlans';
 
 interface Props {
   venueId: string;
@@ -42,6 +43,8 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
   });
   const [capacity, setCapacity] = useState(String(DAY_USE_MAX_PLAYERS));
   const [price, setPrice] = useState('');
+  const hasPlans = useVenueHasPlans(venueId);
+  const [acceptsPlans, setAcceptsPlans] = useState(true);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -84,6 +87,10 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
       p_end: `${date}T${end}`,
     });
     if (!error) await court.saveOnClass(data as string);
+    if (!error && hasPlans && !acceptsPlans) {
+      const failed = await saveAcceptsPlans(data as string, false);
+      if (failed) alert(`Criado, mas ainda aceita os planos do clube: ${failed}`);
+    }
     setSaving(false);
     if (error) { setServerError(error.message); return; }
     onCreated(data as string);
@@ -150,6 +157,8 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
               Cada jogador paga {formatBRL(priceNum + classServiceFee(priceNum))} no app ({formatBRL(priceNum)} + {formatBRL(classServiceFee(priceNum))} de taxa de serviço).
             </p>
           )}
+
+          {hasPlans && <AcceptsPlansField value={acceptsPlans} onChange={setAcceptsPlans} />}
 
           <div>
             <label className={label}>Descrição (opcional)</label>

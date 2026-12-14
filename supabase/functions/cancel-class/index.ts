@@ -4,6 +4,7 @@
 // Só o admin do clube do curso pode chamar.
 
 import { recordClubRefundFee } from '../_shared/clubFee.ts';
+import { releasePayments } from '../_shared/scheduled.ts';
 import Stripe from 'https://esm.sh/stripe@14.21.0';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -48,9 +49,15 @@ serve(async (req) => {
     // 2. Stripe: reembolso total de cada aluno.
     const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', { apiVersion: '2023-10-16' });
     const failed: string[] = [];
+    // Inscrições pelo plano (nada a reembolsar) e pagamentos extras de aulas fora do plano
+    const { data: planRows } = await db.from('class_enrollments').select('id, extra_payment_intents, membership_usage(id)').eq('class_id', classId).eq('status', 'active');
+    // deno-lint-ignore no-explicit-any
+    const planOf = new Map<string, any>((planRows ?? []).map((r: any) => [r.id, r]));
     let refunded = 0;
     for (const row of (toRefund ?? []) as { enrollment_id: string; player_id: string; payment_intent_id: string | null }[]) {
       let ok = false;
+      const extras: string[] = planOf.get(row.enrollment_id)?.extra_payment_intents ?? [];
+      const usedPlan = (planOf.get(row.enrollment_id)?.membership_usage ?? []).length > 0;
       if (row.payment_intent_id) {
         try {
           const pi = await stripe.paymentIntents.retrieve(row.payment_intent_id);
@@ -70,6 +77,13 @@ serve(async (req) => {
           failed.push(row.enrollment_id);
         }
       }
+      if (extras.length) {
+        const done = await releasePayments(stripe, extras, `class-cancel-${row.enrollment_id}`);
+        if (!done) { if (!failed.includes(row.enrollment_id)) failed.push(row.enrollment_id); ok = false; }
+        else if (!row.payment_intent_id) { ok = true; refunded++; }
+      }
+      const money = ok ? 'O valor total foi reembolsado no seu cartão.'
+        : usedPlan && !row.payment_intent_id && !extras.length ? '' : 'O clube vai providenciar o seu reembolso.';
       await db.from('class_enrollments')
         .update({ status: 'cancelled', refunded: ok, cancelled_at: new Date().toISOString() })
         .eq('id', row.enrollment_id);
@@ -77,7 +91,7 @@ serve(async (req) => {
         user_id: row.player_id,
         type: 'class_cancelled',
         title: cls.kind === 'day_use' ? 'Day use cancelado' : 'Curso cancelado',
-        message: `${cls.kind === 'day_use' ? 'O day use' : 'O curso'} "${cls.title}" foi cancelado pelo clube ${venue?.name ?? ''}. ${ok ? 'O valor total foi reembolsado no seu cartão.' : 'O clube vai providenciar o seu reembolso.'}`.trim(),
+        message: `${cls.kind === 'day_use' ? 'O day use' : 'O curso'} "${cls.title}" foi cancelado pelo clube ${venue?.name ?? ''}. ${usedPlan ? 'As aulas que faltavam voltaram para o saldo do seu plano. ' : ''}${money}`.trim(),
       });
     }
 

@@ -10,12 +10,14 @@ import { bookingPrice, openForWhole } from '@/app/lib/courtPricing';
 import GameTypePicker from './GameTypePicker';
 import SportPicker from './SportPicker';
 import { SportTag } from './SportTag';
-import { CLASSES_ENABLED } from '@/app/lib/features';
+import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from '@/app/lib/features';
+import ClubPlans, { loadClubPlans } from './memberships/ClubPlans';
+import type { MembershipPlan } from '@/app/lib/membershipPlans';
 import CourtClassesTab from './classes/CourtClassesTab';
 import { CourtDayUses } from './dayuse/dayUse';
 import { formatBRL } from '@/app/lib/classSchedule';
 
-type TabType = 'home' | 'book' | 'open-games' | 'classes';
+type TabType = 'home' | 'book' | 'open-games' | 'classes' | 'plans';
 
 function addMinutesToHHMM(hhmm: string, minutes: number): string {
   const [h, m] = hhmm.split(':').map(Number);
@@ -73,6 +75,7 @@ const CourtDetails: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [activeTab, setActiveTab] = useState<TabType>('book');
+  const [plans, setPlans] = useState<MembershipPlan[]>([]);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   const weekDays = buildWeekDays();
@@ -192,6 +195,15 @@ const CourtDetails: React.FC = () => {
     }
     fetchCourtAndVenue();
   }, [id]);
+
+  // Planos de mensalidade do clube. ?tab=planos: volta do pagamento desistido.
+  useEffect(() => {
+    if (!MEMBERSHIPS_ENABLED || !venue?.id) return;
+    loadClubPlans(venue.id).then(p => {
+      setPlans(p);
+      if (p.length && new URLSearchParams(window.location.search).get('tab') === 'planos') setActiveTab('plans');
+    });
+  }, [venue?.id]);
 
   // ── Fetch slots for all venue courts on selected date ─────
   async function fetchSlots(courts = venueCourts, date = selectedDate) {
@@ -485,12 +497,12 @@ const CourtDetails: React.FC = () => {
       {/* Tabs */}
       <div className="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
         <div className="flex overflow-x-auto">
-          {(['home', 'book', 'open-games', 'classes'] as TabType[]).map((tab) => (
+          {(['home', 'book', 'open-games', 'classes', ...(plans.length ? ['plans'] : [])] as TabType[]).map((tab) => (
             <button key={tab} onClick={() => setActiveTab(tab)}
               className={`flex-shrink-0 px-6 py-4 font-semibold transition-colors border-b-2 ${
                 activeTab === tab ? 'text-violet-600 border-violet-600' : 'text-gray-600 border-transparent hover:text-gray-900'
               }`}>
-              {tab === 'home' ? 'Home' : tab === 'book' ? 'Agendar' : tab === 'open-games' ? 'Jogos Abertos' : 'Aulas'}
+              {tab === 'home' ? 'Home' : tab === 'book' ? 'Agendar' : tab === 'open-games' ? 'Jogos Abertos' : tab === 'classes' ? 'Aulas' : 'Planos'}
             </button>
           ))}
         </div>
@@ -976,6 +988,9 @@ const CourtDetails: React.FC = () => {
             )}
           </div>
         )}
+
+        {/* ── PLANS TAB (mensalidades do clube) ── */}
+        {activeTab === 'plans' && plans.length > 0 && <ClubPlans plans={plans} />}
 
         {/* ── CLASSES TAB ── */}
         {activeTab === 'classes' && CLASSES_ENABLED && id && <CourtClassesTab courtId={id} />}

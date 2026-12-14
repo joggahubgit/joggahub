@@ -38,9 +38,40 @@ serve(async (req) => {
     const body = await req.json();
     const successUrl = withSessionId(assertReturnUrl(body.successUrl, 'URL de retorno'));
     const cancelUrl = assertReturnUrl(body.cancelUrl, 'URL de cancelamento');
-    if (typeof body.classId !== 'string') throw new UserError('Curso não informado.');
-
     const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+
+    // Aulas já marcadas que o plano deixou de cobrir: paga só elas e continua inscrito
+    if (typeof body.enrollmentId === 'string') {
+      const { data: e } = await db.from('class_enrollments')
+        .select('id, player_id, status, due_lessons, due_amount, due_deadline, class_id, classes(title, kind, venues(name))').eq('id', body.enrollmentId).maybeSingle();
+      if (!e || e.player_id !== userId || e.status !== 'active') throw new UserError('Inscrição não encontrada.');
+      const due = round2(Number(e.due_amount));
+      if (!e.due_lessons || due <= 0) throw new UserError('Não há nada a pagar nesta inscrição.');
+      if (!e.due_deadline) throw new UserError('O prazo para pagar pelo app passou. Combine com o clube.');
+      const dueFee = serviceFeeFor(due);
+      // deno-lint-ignore no-explicit-any
+      const c = e.classes as any;
+      const what = c?.kind === 'day_use' ? 'Day use' : e.due_lessons === 1 ? '1 aula' : `${e.due_lessons} aulas`;
+      const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', { apiVersion: '2023-10-16' });
+      const session = await stripe.checkout.sessions.create({
+        payment_method_types: ['card'],
+        mode: 'payment',
+        // deno-lint-ignore no-explicit-any
+        ...({ adaptive_pricing: { enabled: false } } as any), // sempre em reais
+        expires_at: checkoutExpiresAt(),
+        client_reference_id: userId,
+        payment_intent_data: { description: `${what} — ${c?.title ?? ''}`, metadata: { tipo: 'aula_fora_do_plano', classId: e.class_id } },
+        line_items: [
+          { price_data: { currency: 'brl', unit_amount: Math.round(due * 100), product_data: { name: `${what} — ${c?.title ?? ''}`, description: `${c?.venues?.name ?? ''} · fora do plano` } }, quantity: 1 },
+          { price_data: { currency: 'brl', unit_amount: Math.round(dueFee * 100), product_data: { name: 'Taxa de serviço JoggaHub', description: '8% + R$2,50 por transação' } }, quantity: 1 },
+        ],
+        metadata: { v: METADATA_VERSION, kind: 'class_due', userId, enrollmentId: e.id, classId: e.class_id, price: String(due), fee: String(dueFee) },
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+      });
+      return json({ url: session.url, sessionId: session.id });
+    }
+    if (typeof body.classId !== 'string') throw new UserError('Curso não informado.');
 
     const { data: cls } = await db.from('classes')
       .select('id, kind, title, coach_name, price, capacity, enrolled_count, lesson_count, status, start_date, end_date, venues(name, is_public)')
@@ -64,7 +95,34 @@ serve(async (req) => {
       .eq('class_id', cls.id).eq('player_id', userId).eq('status', 'active').maybeSingle();
     if (already) throw new UserError('Você já está inscrito neste curso.');
 
-    const price = round2(Number(cls.price));
+    // ── Saldo do plano do clube ──
+    // body.covered = aulas cobertas que a tela mostrou. Telas antigas não mandam e
+    // seguem no preço cheio. O servidor refaz a conta e nunca cobra diferente do mostrado.
+    let covered = 0;
+    let price = round2(Number(cls.price));
+    if (Number(body.covered) > 0) {
+      const { data: q, error: quoteErr } = await db.rpc('membership_class_quote', { p_class_id: cls.id, p_player_id: userId });
+      if (quoteErr) throw new Error(`membership_class_quote: ${quoteErr.message}`);
+      if (!q || q.covered !== Number(body.covered)) throw new UserError('O saldo do seu plano mudou. Recarregue a página para conferir.');
+      covered = q.covered;
+      price = round2(Number(q.due));
+      if (q.covered === q.total) {
+        const { error: enrollErr } = await db.rpc('membership_enroll', {
+          p_class_id: cls.id, p_player_id: userId, p_stripe_session_id: null, p_payment_intent_id: null,
+          p_amount: 0, p_fee: 0, p_covered: covered,
+        });
+        if (enrollErr) {
+          if (enrollErr.hint === 'user') throw new UserError(enrollErr.message);
+          throw new Error(`membership_enroll: ${enrollErr.message}`);
+        }
+        await db.from('notifications').insert({
+          user_id: userId, type: 'membership',
+          title: cls.kind === 'day_use' ? 'Você está no day use' : 'Inscrição confirmada',
+          message: `"${cls.title}" entrou no seu plano ${q.plan}. Nada foi cobrado.`,
+        });
+        return json({ enrolled: true });
+      }
+    }
     const fee = serviceFeeFor(price);
     const venueName = (cls.venues as unknown as { name?: string } | null)?.name ?? '';
     const d = (s: string) => `${s.substring(8, 10)}/${s.substring(5, 7)}`;
@@ -77,7 +135,7 @@ serve(async (req) => {
     const isDayUse = cls.kind === 'day_use';
     const description = `${isDayUse ? 'Day use' : 'Curso'} — ${cls.title} · ${d(cls.start_date)}`;
     const piMetadata = { tipo: isDayUse ? 'day_use' : 'aula', classId: cls.id };
-    const md = { kind: 'class_enrollment', classId: cls.id, price: String(price), fee: String(fee) };
+    const md = { kind: 'class_enrollment', classId: cls.id, price: String(price), fee: String(fee), ...(covered ? { covered: String(covered) } : {}) };
 
     if (!hold || shouldSchedule(first.starts_at)) {
       const scheduled = await stripe.checkout.sessions.create(scheduledCheckoutParams({
@@ -118,7 +176,7 @@ serve(async (req) => {
                 }
               : {
                   name: `Curso — ${cls.title}`,
-                  description: `${venueName} · ${cls.lesson_count} aulas · ${d(cls.start_date)} a ${d(cls.end_date)} · Prof. ${cls.coach_name}`,
+                  description: `${venueName} · ${covered ? `${cls.lesson_count - covered} de ${cls.lesson_count} aulas (${covered} no seu plano)` : `${cls.lesson_count} aulas`} · ${d(cls.start_date)} a ${d(cls.end_date)} · Prof. ${cls.coach_name}`,
                 },
           },
           quantity: 1,

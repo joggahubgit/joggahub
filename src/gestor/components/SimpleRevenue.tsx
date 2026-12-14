@@ -5,12 +5,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle, ShieldCheck, Clock, TrendingUp, ChevronLeft, ChevronRight, Download, Banknote,
-  CalendarCheck, Users, Sun, GraduationCap, Wallet, X, Loader2, ExternalLink, MinusCircle,
+  CalendarCheck, Users, Sun, GraduationCap, Wallet, X, Loader2, ExternalLink, MinusCircle, Crown,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { GestorBookingDetail } from './GestorBookingDetail';
 import { ClassDetailModal } from './ClassesPanel';
 import { brNow } from '@/app/lib/wallClock';
+import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 
 interface SimpleRevenueProps {
   venueId: string | null;
@@ -18,14 +19,14 @@ interface SimpleRevenueProps {
   onOpenAgenda?: (date: string) => void;
 }
 
-type Kind = 'partida_fechada' | 'partida_aberta' | 'day_use' | 'aula' | 'reserva' | 'ajuste';
+type Kind = 'partida_fechada' | 'partida_aberta' | 'day_use' | 'aula' | 'reserva' | 'mensalidade' | 'ajuste';
 type ShownKind = Exclude<Kind, 'reserva'>;
 /** Reserva antiga (sem partida ligada) aparece como partida fechada. */
 const shownKind = (k: Kind): ShownKind => (k === 'reserva' ? 'partida_fechada' : k);
 type Status = 'recebido' | 'a_cobrar' | 'reservado' | 'agendado' | 'pendente' | 'aguardando' | 'cancelado';
 
 interface Entry {
-  kind: Kind; ref_id: string; event_at: string; court_id: string; court_name: string;
+  kind: Kind; ref_id: string; event_at: string; court_id: string | null; court_name: string | null;
   who: string; title: string; amount: number; status: Status;
 }
 interface Capacity {
@@ -53,11 +54,12 @@ const KIND: Record<ShownKind, { label: string; icon: typeof CalendarCheck; color
   partida_aberta: { label: 'Partidas abertas', icon: Users,        color: 'text-blue-600 bg-blue-50' },
   day_use:        { label: 'Day use',          icon: Sun,          color: 'text-sky-600 bg-sky-50' },
   aula:           { label: 'Aulas',            icon: GraduationCap, color: 'text-amber-600 bg-amber-50' },
+  mensalidade:    { label: 'Mensalidades',     icon: Crown,        color: 'text-violet-600 bg-violet-50' },
   // Desconto no repasse (ex.: taxa do Stripe de reembolso quando o clube cancela depois da cobrança)
   ajuste:         { label: 'Ajustes',          icon: MinusCircle,  color: 'text-red-600 bg-red-50' },
 };
 
-const ENTRY_LABEL: Record<ShownKind, string> = { partida_fechada: 'Partida fechada', partida_aberta: 'Partida aberta', day_use: 'Day use', aula: 'Aula', ajuste: 'Ajuste no repasse' };
+const ENTRY_LABEL: Record<ShownKind, string> = { partida_fechada: 'Partida fechada', partida_aberta: 'Partida aberta', day_use: 'Day use', aula: 'Aula', mensalidade: 'Mensalidade', ajuste: 'Ajuste no repasse' };
 
 // Situações com o termo equivalente do Stripe (painel em português)
 const STATUS: Record<Status, { label: string; pill: string; stripe: string }> = {
@@ -69,6 +71,10 @@ const STATUS: Record<Status, { label: string; pill: string; stripe: string }> = 
   aguardando: { label: 'Aguardando jogadores',     pill: 'bg-orange-100 text-orange-700', stripe: 'Não capturado' },
   cancelado:  { label: 'Cancelado / reembolsado',  pill: 'bg-gray-100 text-gray-500',    stripe: 'Cancelado / Reembolsado' },
 };
+/** Aula ou day use coberto pela mensalidade: o dinheiro já entrou nela. */
+const inPlan = (e: Entry) => MEMBERSHIPS_ENABLED && (e.kind === 'aula' || e.kind === 'day_use') && e.status === 'recebido' && Number(e.amount) === 0;
+const statusOf = (e: Entry) => inPlan(e) ? { label: 'No plano', pill: 'bg-violet-100 text-violet-700', stripe: '—' } : STATUS[e.status];
+const placeOf = (e: Entry) => [ENTRY_LABEL[shownKind(e.kind)], e.court_name].filter(Boolean).join(' · ');
 type Filter = 'recebido' | 'a_cobrar' | 'reservado' | 'aguardando_all' | null;
 const FILTER_STATUSES: Record<Exclude<Filter, null>, Status[]> = {
   recebido: ['recebido'], a_cobrar: ['a_cobrar'], reservado: ['reservado'], aguardando_all: ['pendente', 'aguardando', 'agendado'],
@@ -135,7 +141,7 @@ export function SimpleRevenue({ venueId, onOpenAgenda }: SimpleRevenueProps) {
       received: list.filter(e => e.status === 'recebido').reduce((s, e) => s + e.amount, 0),
       future: list.filter(e => e.status !== 'recebido').reduce((s, e) => s + e.amount, 0),
     };
-  });
+  }).filter(b => b.k !== 'mensalidade' || b.count > 0);
   const kindMax = Math.max(1, ...byKind.map(b => b.received + b.future));
 
   const listed = entries
@@ -154,7 +160,7 @@ export function SimpleRevenue({ venueId, onOpenAgenda }: SimpleRevenueProps) {
       ['Data', 'Hora', 'Tipo', 'Jogador/aluno', 'Descrição', 'Quadra', 'Valor do clube (R$)', 'Situação', 'Situação no Stripe'],
       ...listed.map(e => [
         wallDay(e.event_at) + '/' + e.event_at.substring(0, 4), wallHour(e.event_at), ENTRY_LABEL[shownKind(e.kind)],
-        e.who, e.title, e.court_name, e.amount.toFixed(2).replace('.', ','), STATUS[e.status].label, STATUS[e.status].stripe,
+        e.who, e.title, e.court_name ?? '', e.amount.toFixed(2).replace('.', ','), statusOf(e).label, statusOf(e).stripe,
       ]),
     ];
     const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
@@ -315,9 +321,9 @@ export function SimpleRevenue({ venueId, onOpenAgenda }: SimpleRevenueProps) {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className={`text-sm font-medium truncate ${e.status === 'cancelado' ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{e.who}</p>
-                        <p className="text-xs text-gray-500 truncate">{e.kind === 'ajuste' ? e.title : <>{ENTRY_LABEL[shownKind(e.kind)]}{e.kind === 'aula' || e.kind === 'day_use' ? ` · ${e.title}` : ''} · {e.court_name}</>}</p>
+                        <p className="text-xs text-gray-500 truncate">{e.kind === 'ajuste' || e.kind === 'mensalidade' ? e.title : <>{ENTRY_LABEL[shownKind(e.kind)]}{e.kind === 'aula' || e.kind === 'day_use' ? ` · ${e.title}` : ''} · {e.court_name}</>}</p>
                       </div>
-                      <span className={`hidden sm:inline text-[11px] font-semibold px-2 py-0.5 rounded-full ${e.kind === 'ajuste' ? 'bg-red-100 text-red-700' : STATUS[e.status].pill}`}>{e.kind === 'ajuste' ? 'Desconto' : STATUS[e.status].label}</span>
+                      <span className={`hidden sm:inline text-[11px] font-semibold px-2 py-0.5 rounded-full ${e.kind === 'ajuste' ? 'bg-red-100 text-red-700' : statusOf(e).pill}`}>{e.kind === 'ajuste' ? 'Desconto' : statusOf(e).label}</span>
                       <span className={`w-24 text-right text-sm font-bold tabular-nums ${e.status === 'cancelado' ? 'text-gray-300' : 'text-gray-900'}`}>{brl(e.amount)}</span>
                     </button>
                   );
@@ -327,7 +333,7 @@ export function SimpleRevenue({ venueId, onOpenAgenda }: SimpleRevenueProps) {
           </div>
 
           <p className="text-xs text-gray-400 text-center px-2">
-            Valores do clube (preço da quadra, do curso ou do day use), sem a taxa de serviço do JoggaHub. Cada lançamento entra no mês do jogo ou da aula.
+            Valores do clube (preço da quadra, do curso ou do day use), sem a taxa de serviço do JoggaHub. Cada lançamento entra no mês do jogo ou da aula{MEMBERSHIPS_ENABLED ? '; mensalidades, no mês do pagamento' : ''}.
           </p>
         </>
       )}
@@ -385,6 +391,12 @@ function PayoutCard({ payout, onOpen }: { payout: Payout; onOpen: (e: Entry) => 
     ? `Repasse semanal: toda segunda-feira, com os jogos e aulas da semana anterior (segunda a domingo). Próximo: ${nextMonday()}.`
     : 'Repasse por partida: o JoggaHub transfere o valor de cada partida ou aula logo depois que ela acontece.';
   const last = payout.history[0];
+  const monthly = payout.due_items.filter(e => e.kind === 'mensalidade').length;
+  const played = payout.due_items.length - monthly;
+  const dueText = [
+    played > 0 && `${played} ${played === 1 ? 'partida/aula já realizada e paga' : 'partidas/aulas já realizadas e pagas'}`,
+    monthly > 0 && `${monthly} ${monthly === 1 ? 'mensalidade paga' : 'mensalidades pagas'}`,
+  ].filter(Boolean).join(' e ');
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200">
@@ -392,7 +404,7 @@ function PayoutCard({ payout, onOpen }: { payout: Payout; onOpen: (e: Entry) => 
         <div className="w-11 h-11 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0"><Banknote className="w-6 h-6 text-emerald-600" /></div>
         <div className="flex-1 min-w-[220px]">
           <p className="font-semibold text-gray-900">Repasses do JoggaHub</p>
-          <p className="text-xs text-gray-500 mt-0.5">{rule}</p>
+          <p className="text-xs text-gray-500 mt-0.5">{rule}{MEMBERSHIPS_ENABLED ? ' As mensalidades pagas entram junto.' : ''}</p>
         </div>
       </div>
 
@@ -402,7 +414,7 @@ function PayoutCard({ payout, onOpen }: { payout: Payout; onOpen: (e: Entry) => 
           <p className="text-2xl font-bold text-emerald-700">{brl(due)}</p>
           <p className="text-xs text-gray-400 mt-1">
             {payout.due_items.length
-              ? `${payout.due_items.length} ${payout.due_items.length === 1 ? 'partida/aula já realizada e paga' : 'partidas/aulas já realizadas e pagas'}${payout.covered_until ? ` desde o último repasse` : ''}.`
+              ? `${dueText}${payout.covered_until ? ` desde o último repasse` : ''}.`
               : 'Nada pendente: tudo o que já aconteceu foi repassado.'}
           </p>
           {payout.due_items.length > 0 && (
@@ -429,7 +441,7 @@ function PayoutCard({ payout, onOpen }: { payout: Payout; onOpen: (e: Entry) => 
             <button key={`${e.kind}-${e.ref_id}-${e.event_at}`} onClick={() => e.kind !== 'ajuste' && onOpen(e)}
               className="w-full text-left flex items-center gap-3 px-5 py-2.5 hover:bg-gray-50 text-sm">
               <span className="w-14 text-gray-500 tabular-nums">{wallDay(e.event_at)}</span>
-              <span className="flex-1 truncate text-gray-900">{e.who} <span className="text-gray-400">· {e.kind === 'ajuste' ? e.title : `${ENTRY_LABEL[shownKind(e.kind)]} · ${e.court_name}`}</span></span>
+              <span className="flex-1 truncate text-gray-900">{e.who} <span className="text-gray-400">· {e.kind === 'ajuste' || e.kind === 'mensalidade' ? e.title : placeOf(e)}</span></span>
               <span className="font-semibold tabular-nums">{brl(Number(e.amount))}</span>
             </button>
           ))}
@@ -488,7 +500,8 @@ function StatementModal({ entry, onClose, onOpenAgenda }: { entry: Entry; onClos
   }, [entry]);
 
   const pill = (st: string) =>
-    st === 'Bem-sucedido' ? 'bg-green-100 text-green-700'
+    st === 'No plano' ? 'bg-violet-100 text-violet-700'
+      : st === 'Bem-sucedido' ? 'bg-green-100 text-green-700'
       : st === 'Não capturado' ? 'bg-blue-100 text-blue-700'
         : st.startsWith('Reembolsado') || st === 'Cancelado' ? 'bg-gray-100 text-gray-500'
           : 'bg-amber-100 text-amber-700';
@@ -501,7 +514,7 @@ function StatementModal({ entry, onClose, onOpenAgenda }: { entry: Entry; onClos
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Extrato</p>
             <h3 className="text-lg font-bold text-gray-900 truncate">{data?.header.title ?? ENTRY_LABEL[shownKind(entry.kind)]}</h3>
             <p className="text-sm text-gray-500">
-              {entry.court_name} · {wallDay(data?.header.when ?? entry.event_at)} {wallHour(data?.header.when ?? entry.event_at)}
+              {entry.court_name ? `${entry.court_name} · ` : ''}{wallDay(data?.header.when ?? entry.event_at)} {wallHour(data?.header.when ?? entry.event_at)}
               {data?.header.lessons && data.header.lessons > 1 ? ` · curso de ${data.header.lessons} aulas (valores do curso inteiro)` : ''}
             </p>
           </div>
@@ -573,7 +586,7 @@ function StatementModal({ entry, onClose, onOpenAgenda }: { entry: Entry; onClos
               {entry.kind === 'day_use' ? 'Ver detalhes do day use' : 'Ver detalhes do curso'}
             </button>
           )}
-          {onOpenAgenda && (
+          {onOpenAgenda && entry.kind !== 'mensalidade' && (
             <button onClick={() => onOpenAgenda((data?.header.when ?? entry.event_at).substring(0, 10))}
               className="px-3 py-2 rounded-lg border border-gray-200 text-gray-700 text-xs font-semibold hover:bg-gray-50">Ver na agenda</button>
           )}

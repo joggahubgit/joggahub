@@ -13,6 +13,7 @@ import { DateTile, SportStrip } from './SportTag';
 import { OpenGameCard, fetchOpenGames, type OpenGame } from './OpenGameCard';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
+import { HomeMembershipCard } from './memberships/HomeMembershipCard';
 import { formatBRL } from '@/app/lib/classSchedule';
 import { distanceLabel, sortForPlayer, toCoords, type VenuePlace } from '@/app/lib/nearby';
 import { usePlayerPlace } from '@/app/lib/playerPlace';
@@ -442,6 +443,8 @@ export default function Home() {
           </button>
         </div>
       )}
+
+      {user && <HomeMembershipCard userId={user.id} />}
 
       {/* Próximas partidas + reservas */}
       {(upcomingGames.length > 0 || upcomingBookings.length > 0 || upcomingClasses.length > 0) && (

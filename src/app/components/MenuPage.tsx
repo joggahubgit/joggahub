@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, User, CreditCard, Settings, HelpCircle, FileText, Shield, ChevronRight, Calendar } from 'lucide-react';
+import { ArrowLeft, User, CreditCard, Settings, HelpCircle, FileText, Shield, ChevronRight, Calendar, Crown } from 'lucide-react';
 import { useAuth } from '@/app/contexts/AuthContext';
+import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 
 export default function MenuPage() {
   const navigate = useNavigate();
@@ -9,6 +10,7 @@ export default function MenuPage() {
   const menuItems = [
     { icon: Calendar, label: 'Minhas Reservas', description: 'Histórico e gestão de reservas', onClick: () => navigate('/my-bookings'), color: 'blue' },
     { icon: CreditCard, label: 'Pagamentos', description: 'Métodos de pagamento e histórico', onClick: () => navigate('/payments'), color: 'purple' },
+    ...(MEMBERSHIPS_ENABLED ? [{ icon: Crown, label: 'Minhas assinaturas', description: 'Planos dos clubes, cartão e término', onClick: () => navigate('/memberships'), color: 'purple' }] : []),
     { icon: Settings, label: 'Configurações', description: 'Preferências do app', onClick: () => navigate('/settings'), color: 'gray' },
     { icon: HelpCircle, label: 'Ajuda', description: 'Central de ajuda e suporte', onClick: () => navigate('/help'), color: 'orange' },
     { icon: FileText, label: 'Termos de uso', description: 'Leia nossos termos', onClick: () => navigate('/terms'), color: 'gray' },

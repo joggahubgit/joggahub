@@ -20,10 +20,11 @@ import Coaching from './components/Coaching';
 import ClassesPage from './components/classes/ClassesPage';
 import ClassDetailPage from './components/classes/ClassDetailPage';
 import ClassPaymentSuccess from './components/classes/ClassPaymentSuccess';
+import MyMembershipsPage from './components/memberships/MyMembershipsPage';
 import PendingPaymentPage from './components/payments/PendingPaymentPage';
 import DayUsePage from './components/dayuse/DayUsePage';
 import AdminPage from './components/admin/AdminPage';
-import { CLASSES_ENABLED } from './lib/features';
+import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from './lib/features';
 import Profile from './components/Profile';
 import PublicProfile from './components/PublicProfile';
 import GameChat from './components/GameChat';
@@ -142,6 +143,7 @@ function AppRoutes() {
         {CLASSES_ENABLED && <Route path="/aulas/pagamento" element={<ProtectedRoute><ClassPaymentSuccess /></ProtectedRoute>} />}
         {CLASSES_ENABLED && <Route path="/aulas/:id" element={<ProtectedRoute><ClassDetailPage /></ProtectedRoute>} />}
         {CLASSES_ENABLED && <Route path="/day-use/:id" element={<ProtectedRoute><DayUsePage /></ProtectedRoute>} />}
+        {MEMBERSHIPS_ENABLED && <Route path="/memberships" element={<ProtectedRoute><MyMembershipsPage /></ProtectedRoute>} />}
         <Route path="/pagamento-pendente" element={<ProtectedRoute><PendingPaymentPage /></ProtectedRoute>} />
         <Route path="/pagamento-pendente/:id" element={<ProtectedRoute><PendingPaymentPage /></ProtectedRoute>} />
         <Route path="/coach-details/:id" element={<ProtectedRoute><Coaching /></ProtectedRoute>} />

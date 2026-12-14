@@ -41,6 +41,7 @@ serve(async (req) => {
     let venueId: string | null = null;
     let startIso: string | null = null;
     let piId: string | null = null;
+    let extraPis: string[] = []; // aulas fora do plano, pagas depois da inscrição
     let payerId: string;
     let what: string;
     // deno-lint-ignore no-explicit-any
@@ -48,7 +49,7 @@ serve(async (req) => {
 
     if (typeof body.enrollmentId === 'string') {
       const { data: e } = await db.from('class_enrollments')
-        .select('id, class_id, player_id, status, stripe_payment_intent_id, classes(venue_id, title, kind, status)')
+        .select('id, class_id, player_id, status, stripe_payment_intent_id, extra_payment_intents, classes(venue_id, title, kind, status)')
         .eq('id', body.enrollmentId).maybeSingle();
       if (!e || e.status !== 'active') throw new UserError('Inscrição não encontrada ou já cancelada.');
       // deno-lint-ignore no-explicit-any
@@ -57,6 +58,7 @@ serve(async (req) => {
       const { data: first } = await db.from('class_sessions').select('starts_at').eq('class_id', e.class_id).order('starts_at').limit(1).maybeSingle();
       startIso = first?.starts_at ?? null;
       piId = e.stripe_payment_intent_id;
+      extraPis = e.extra_payment_intents ?? [];
       payerId = e.player_id;
       what = `${cls?.kind === 'day_use' ? 'do day use' : 'do curso'} "${cls?.title ?? ''}"`;
       target = { kind: 'class_enrollment', class_enrollment_id: e.id, user_id: e.player_id, player_id: e.player_id };
@@ -129,6 +131,17 @@ serve(async (req) => {
             { idempotencyKey: `club-cancel-refund-${pi.id}` });
         }
       }
+    }
+
+    for (const id of extraPis) {
+      const pi = await stripe.paymentIntents.update(id, { metadata: { saida_autorizada: '1' } });
+      if (pi.status !== 'succeeded') continue;
+      const paid = (pi.amount_received ?? pi.amount) / 100;
+      const keep = feeOf(paid);
+      const back = Math.round((paid - keep) * 100) / 100;
+      if (back > 0) await stripe.refunds.create({ payment_intent: id, amount: Math.round(back * 100) }, { idempotencyKey: `club-cancel-refund-${id}` });
+      fee = Math.round((fee + keep) * 100) / 100;
+      refunded = Math.round((refunded + back) * 100) / 100;
     }
 
     // ── Vaga: mesma lógica do cancelamento por falta de pagamento ──

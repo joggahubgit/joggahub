@@ -1,5 +1,5 @@
 // Administração: todas as cobranças do Stripe num período (fonte da verdade do
-// dinheiro), ligadas ao registro do app (partida, aula, day use).
+// dinheiro), ligadas ao registro do app (partida, aula, day use, mensalidade).
 // Só administradores do JoggaHub (platform_admins).
 //
 // Cada pagamento (PaymentIntent) é ligado ao app pelo código do pagamento:
@@ -52,7 +52,7 @@ serve(async (req) => {
 
     // 2. Ligação com o app pelo código do pagamento
     // deno-lint-ignore no-explicit-any
-    type Link = { kind: 'game' | 'class'; refId: string; playerId: string | null; game?: any; cls?: any };
+    type Link = { kind: 'game' | 'class' | 'membership'; refId: string; playerId: string | null; game?: any; cls?: any; payment?: any };
     const link = new Map<string, Link>();
     if (ids.length) {
       const [{ data: gp }, { data: en }] = await Promise.all([
@@ -68,6 +68,23 @@ serve(async (req) => {
       if (ids0.length) {
         const { data: og } = await db.from('games').select('id, organizer_id, organizer_payment_intent_id').in('organizer_payment_intent_id', ids0);
         for (const g of og ?? []) link.set(g.organizer_payment_intent_id, { kind: 'game', refId: g.id, playerId: g.organizer_id });
+      }
+    }
+    // Mensalidades (pela fatura) e aulas fora do plano pagas à parte
+    {
+      const invoiceOf = new Map(pis.filter(p => !link.has(p.id) && p.invoice)
+        .map(p => [typeof p.invoice === 'string' ? p.invoice : p.invoice!.id, p.id]));
+      if (invoiceOf.size) {
+        const { data: mp } = await db.from('membership_payments')
+          .select('id, player_id, venue_id, amount, fee, stripe_invoice_id, venues(name)').in('stripe_invoice_id', [...invoiceOf.keys()]);
+        for (const r of mp ?? []) link.set(invoiceOf.get(r.stripe_invoice_id)!, { kind: 'membership', refId: r.id, playerId: r.player_id, payment: r });
+      }
+      const extra = pis.filter(p => !link.has(p.id) && p.metadata?.tipo === 'aula_fora_do_plano').map(p => p.id);
+      if (extra.length) {
+        const { data: ex } = await db.from('class_enrollments').select('class_id, player_id, extra_payment_intents').overlaps('extra_payment_intents', extra);
+        for (const r of ex ?? []) {
+          for (const id of r.extra_payment_intents) if (extra.includes(id)) link.set(id, { kind: 'class', refId: r.class_id, playerId: r.player_id });
+        }
       }
     }
     const unlinked = pis.filter(p => !link.has(p.id));
@@ -119,7 +136,8 @@ serve(async (req) => {
       const l = link.get(pi.id);
       const game = l?.kind === 'game' ? gameMap.get(l.refId) : null;
       const cls = l?.kind === 'class' ? classMap.get(l.refId) : null;
-      if (!game && !cls) { hidden++; continue; }
+      const payment = l?.kind === 'membership' ? l.payment : null;
+      if (!game && !cls && !payment) { hidden++; continue; }
 
       const charge = (pi.latest_charge && typeof pi.latest_charge === 'object' ? pi.latest_charge : null) as Stripe.Charge | null;
       const bt = (charge?.balance_transaction && typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null) as Stripe.BalanceTransaction | null;
@@ -132,7 +150,10 @@ serve(async (req) => {
       const effective = Math.max(0, (charged || held) - refunded);
       // Saída autorizada pelo clube fora do prazo: só a taxa JoggaHub fica (clube não recebe)
       const lateCancel = pi.metadata?.saida_autorizada === '1';
-      const club = lateCancel ? 0 : clubFromGross(effective);
+      // Mensalidade: a taxa é a da assinatura, descontada do clube
+      const club = lateCancel ? 0
+        : payment ? Math.round((effective - effective * Number(payment.fee) / Number(payment.amount)) * 100) / 100
+        : clubFromGross(effective);
       const platformFee = effective > 0 ? Math.round((effective - club) * 100) / 100 : 0;
       const stripeFee = bt ? brl(bt.fee) : 0;
 
@@ -144,16 +165,16 @@ serve(async (req) => {
       else if (pi.status === 'requires_capture') status = 'retido';
       else status = 'liberado';
 
-      const tipo = cls ? (cls.kind === 'day_use' ? 'day_use' : 'aula') : (game.is_open ? 'partida_aberta' : 'partida_fechada');
-      const court = courtMap.get((game ?? cls).court_id);
+      const tipo = payment ? 'mensalidade' : cls ? (cls.kind === 'day_use' ? 'day_use' : 'aula') : (game.is_open ? 'partida_aberta' : 'partida_fechada');
+      const court = payment ? null : courtMap.get((game ?? cls).court_id);
       transactions.push({
         id: pi.id,
         session_id: pi.id,
         created_at: new Date((charge?.created ?? pi.created) * 1000).toISOString(),
         tipo,
         ref_id: l!.refId,
-        venue_id: court?.venue_id ?? null,
-        venue_name: court?.venues?.name ?? '—',
+        venue_id: payment?.venue_id ?? court?.venue_id ?? null,
+        venue_name: payment?.venues?.name ?? court?.venues?.name ?? '—',
         court_name: court?.name ?? '—',
         player: l!.playerId ? (nameMap.get(l!.playerId) ?? 'Jogador') : 'Jogador',
         description: pi.description ?? null,

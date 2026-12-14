@@ -5,7 +5,7 @@ import { Banknote, ChevronDown, ChevronUp, Loader2, CheckCircle } from 'lucide-r
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { brl, day, ymd } from './shared';
 
-interface Item { kind: string; ref_id: string; event_at: string; court_name: string; who: string; title: string; amount: number }
+interface Item { kind: string; ref_id: string; event_at: string; court_name: string | null; who: string; title: string; amount: number }
 interface Summary {
   schedule: 'per_game' | 'weekly';
   covered_until: string | null;
@@ -19,7 +19,7 @@ interface Summary {
 interface VenueRow { venue_id: string; venue_name: string; city: string | null; summary: Summary }
 interface ForecastRow { due_date: string; venue_id: string; venue_name: string; schedule: string; paid: number | null; held: number | null; items: number }
 
-const KIND: Record<string, string> = { partida_fechada: 'Partida fechada', reserva: 'Partida fechada', partida_aberta: 'Partida aberta', day_use: 'Day use', aula: 'Aula' };
+const KIND: Record<string, string> = { partida_fechada: 'Partida fechada', reserva: 'Partida fechada', partida_aberta: 'Partida aberta', day_use: 'Day use', aula: 'Aula', mensalidade: 'Mensalidade' };
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 export default function PayoutsTab() {
@@ -224,7 +224,7 @@ function VenueCard({ row, expanded, onToggle, onChanged }: { row: VenueRow; expa
                 {s.due_items.map(i => (
                   <div key={`${i.kind}-${i.ref_id}-${i.event_at}`} className="flex items-center gap-3 px-3 py-2 text-sm">
                     <span className="w-12 text-gray-500 tabular-nums">{day(i.event_at)}</span>
-                    <span className="flex-1 truncate">{i.who} <span className="text-gray-400">· {KIND[i.kind] ?? i.kind} · {i.court_name}</span></span>
+                    <span className="flex-1 truncate">{i.who} <span className="text-gray-400">· {KIND[i.kind] ?? i.kind}{i.court_name ? ` · ${i.court_name}` : ''}</span></span>
                     <span className="font-semibold tabular-nums">{brl(Number(i.amount))}</span>
                   </div>
                 ))}

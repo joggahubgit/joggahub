@@ -8,6 +8,7 @@ import {
 import { localDateStr } from './ScheduleGrid';
 import { brNow } from '@/app/lib/wallClock';
 import { CourtSportField, useCourtSport } from './CourtSportField';
+import { AcceptsPlansField, saveAcceptsPlans, useVenueHasPlans } from './AcceptsPlans';
 
 interface Props {
   venueId: string;
@@ -103,6 +104,8 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
   const [start, setStart] = useState('19:00');
   const [end, setEnd] = useState('20:00');
   const [picked, setPicked] = useState<ClassSession[]>([]);
+  const hasPlans = useVenueHasPlans(venueId);
+  const [acceptsPlans, setAcceptsPlans] = useState(true);
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState('');
   const [touched, setTouched] = useState(false);
@@ -173,6 +176,10 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
       p_sessions: sessionsPayload(sessions),
     });
     if (!error) await court.saveOnClass(data as string);
+    if (!error && hasPlans && !acceptsPlans) {
+      const failed = await saveAcceptsPlans(data as string, false);
+      if (failed) alert(`Criado, mas ainda aceita os planos do clube: ${failed}`);
+    }
     setSaving(false);
     if (error) { setServerError(error.message); return; }
     onCreated(data as string);
@@ -239,6 +246,8 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
               O aluno paga {formatBRL(priceNum + classServiceFee(priceNum))} no app ({formatBRL(priceNum)} do curso + {formatBRL(classServiceFee(priceNum))} de taxa de serviço).
             </p>
           )}
+
+          {hasPlans && <AcceptsPlansField value={acceptsPlans} onChange={setAcceptsPlans} />}
 
           {/* Datas: calendário + horário */}
           <div>
