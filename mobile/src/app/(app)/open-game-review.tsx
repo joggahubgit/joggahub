@@ -62,7 +62,7 @@ export default function OpenGameReview() {
     try {
       await startCheckout(
         'create-checkout-session',
-        { mode: 'organizer', slotId: p.slotId, durationMins, maxPlayers, gameType: p.gameType, captureManual: true },
+        { mode: 'organizer', slotId: p.slotId, durationMins, maxPlayers, gameType: p.gameType, courtSport: p.courtSport, captureManual: true },
         { mode: 'organizer', courtName: p.courtName, venueName: p.venueName, date: p.date, time: p.time, endTime: p.endTime },
       );
     } catch (e) {

@@ -5,11 +5,14 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { bookingPrice } from '@/app/lib/courtPricing';
+import { CourtSportField, useCourtSport } from './CourtSportField';
 
 interface Profile { id: string; name: string; phone: string; }
 
 interface Props {
   courtId: string;
+  /** Modalidades da quadra, para escolher quando houver mais de uma. */
+  court?: { id: string; sport_type: string; sport_types: string[] | null };
   courtName: string;
   date: Date;
   hour: string;           // "09:00"
@@ -54,7 +57,8 @@ function buildISO(date: Date, time: string): string {
   return `${isoDate(date)}T${time}:00`;
 }
 
-export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour, extraHourPrice, slotTotalPrice, existingSlotId, existingEndHour, maxMinutes = 360, onClose, onRefresh, onDayUse }: Props) {
+export function DynamicSlotModal({ courtId, court, courtName, date, hour, pricePerHour, extraHourPrice, slotTotalPrice, existingSlotId, existingEndHour, maxMinutes = 360, onClose, onRefresh, onDayUse }: Props) {
+  const courtSport = useCourtSport(court);
   const [view, setView] = useState<View>('choose');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -129,8 +133,8 @@ export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour,
     const endTime = buildISO(date, endHour);
 
     const body = existingSlotId
-      ? { type: 'private', slotId: existingSlotId, userId: selectedUser.id, price: autoPrice }
-      : { type: 'private', courtId, startTime, endTime, userId: selectedUser.id, price: autoPrice };
+      ? { type: 'private', slotId: existingSlotId, userId: selectedUser.id, price: autoPrice, courtSport: courtSport.chosen }
+      : { type: 'private', courtId, startTime, endTime, userId: selectedUser.id, price: autoPrice, courtSport: courtSport.chosen };
 
     const { error: fnErr } = await supabase.functions.invoke('create-manual-booking', { body });
     setBusy(false);
@@ -245,6 +249,8 @@ export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour,
                 </p>
               )}
 
+              <CourtSportField court={courtSport} labelClass="block text-sm font-bold text-gray-700 mb-2" />
+
               {/* Player search */}
               <div>
                 <label className="block text-sm font-bold text-gray-700 mb-2">Buscar jogador</label>
@@ -312,7 +318,7 @@ export function DynamicSlotModal({ courtId, courtName, date, hour, pricePerHour,
 
               <button
                 onClick={handleReserve}
-                disabled={busy || !selectedUser || (!existingSlotId && !fits(duration))}
+                disabled={busy || !selectedUser || courtSport.missing || (!existingSlotId && !fits(duration))}
                 className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-white font-semibold transition-colors disabled:opacity-50 bg-purple-600 hover:bg-purple-700"
               >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarCheck className="w-5 h-5" />}

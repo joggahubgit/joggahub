@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Clock, Handshake, Trophy, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatBRL } from '@/app/lib/classSchedule';
-import { ACTIVE_SPORTS, gameTypeLabel, isFriendly } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, gameSport, gameTypeLabel, isFriendly } from '@/app/lib/gameConfig';
 import { wallDate, wallNowIso, wallTime } from '@/app/lib/wallClock';
 import { SPORT_LABELS } from './dayuse/dayUse';
 
@@ -26,7 +26,7 @@ export async function fetchOpenGames(limit: number): Promise<OpenGame[]> {
   const { data } = await supabase
     .from('games')
     // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-    .select('id, scheduled_at, scheduled_end_at, current_players, max_players, price_per_player, game_type, courts!inner(name, sport_type, venues!inner(name, is_public))')
+    .select('id, scheduled_at, scheduled_end_at, current_players, max_players, price_per_player, game_type, sport_type, courts!inner(name, sport_type, venues!inner(name, is_public))')
     .eq('courts.venues.is_public', true)
     .in('courts.sport_type', ACTIVE_SPORTS)
     .eq('is_open', true)
@@ -42,7 +42,7 @@ export async function fetchOpenGames(limit: number): Promise<OpenGame[]> {
       id: g.id,
       courtName: g.courts?.name ?? '',
       venueName: g.courts?.venues?.name ?? '',
-      sport: g.courts?.sport_type ?? '',
+      sport: gameSport(g.sport_type, g.courts?.sport_type),
       startsAt: g.scheduled_at,
       endsAt: g.scheduled_end_at ?? null,
       currentPlayers: g.current_players ?? 0,

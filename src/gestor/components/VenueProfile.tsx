@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, MapPin, Phone, Mail, Check, X, Upload, Camera, Pencil, AlertCircle, Plus, Trash2, Calendar, ToggleLeft, ToggleRight } from 'lucide-react';
-import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
+import { Save, MapPin, Phone, Clock, Mail, Check, X, Upload, Camera, Pencil, AlertCircle, Plus, Trash2, Calendar, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ACTIVE_SPORTS, courtSports } from '@/app/lib/gameConfig';
+import { isValidDay, parseWeeklyHours, weeklyHoursText, type WeeklyHours } from '@/app/lib/openingHours';
 import { supabase } from '@/lib/supabase-gestor';
 import { CreateSchedule } from './CreateSchedule';
+import { OpeningHoursEditor } from './OpeningHoursEditor';
 
 interface Props {
   venue: any;
@@ -20,7 +22,6 @@ const SPORT_TYPES = [
   { id: 'volleyball', label: 'Vôlei' },
   { id: 'basketball', label: 'Basquete' },
 ];
-const SURFACES = ['Grama sintética', 'Grama natural', 'Piso emborrachado', 'Cimento', 'Salão', 'Saibro', 'Asfalto', 'Areia'];
 
 async function uploadPhoto(file: File, venueId: string, index: number): Promise<string | null> {
   const ext = file.name.split('.').pop();
@@ -60,18 +61,20 @@ function formatCep(v: string) {
 export function VenueProfile({ venue, onVenueUpdated }: Props) {
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [courts, setCourts] = useState<any[]>([]);
 
   // ── Venue form fields ─────────────────────────────────────
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [description, setDescription] = useState('');
+  const [hours, setHours] = useState<WeeklyHours | null>(null);
 
   // Phone parts
   const [phoneDdi, setPhoneDdi] = useState('+55');
   const [phoneDdd, setPhoneDdd] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const phone = phoneDdd ? `${phoneDdi} (${phoneDdd}) ${phoneNumber}` : `${phoneDdi} ${phoneNumber}`;
+  const phone = !phoneNumber ? '' : phoneDdd ? `${phoneDdi} (${phoneDdd}) ${phoneNumber}` : `${phoneDdi} ${phoneNumber}`;
 
   // Address parts
   const [cep, setCep] = useState('');
@@ -94,8 +97,8 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
 
   // ── Courts (editable list) ────────────────────────────────
   const [editCourts, setEditCourts] = useState<{
-    id?: string; name: string; sportType: string; surface: string;
-    pricePerHour: string; isActive: boolean; isNew?: boolean; toDelete?: boolean;
+    id?: string; name: string; sports: string[];
+    isActive: boolean; isNew?: boolean; toDelete?: boolean;
   }[]>([]);
 
   // ── Amenities ─────────────────────────────────────────────
@@ -122,6 +125,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
   const missingFields: string[] = [];
   if (!venue?.phone) missingFields.push('Telefone');
   if (!venue?.address) missingFields.push('Endereço');
+  if (!venue?.opening_hours) missingFields.push('Horário de funcionamento');
   if (!venue?.description) missingFields.push('Descrição');
   if (courts.length === 0) missingFields.push('Quadras');
 
@@ -130,6 +134,8 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     setName(venue?.name ?? '');
     setEmail(venue?.email ?? '');
     setDescription(venue?.description ?? '');
+    setHours(parseWeeklyHours(venue?.weekly_hours));
+    setSaveError('');
 
     // Parse phone
     const parsed = parsePhone(venue?.phone ?? '');
@@ -149,9 +155,7 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     setEditCourts(courts.map(c => ({
       id: c.id,
       name: c.name ?? '',
-      sportType: c.sport_type ?? 'futevolei',
-      surface: c.surface ?? 'Areia',
-      pricePerHour: String(c.price_per_hour ?? 120),
+      sports: courtSports(c),
       isActive: c.is_active !== false,
     })));
 
@@ -203,10 +207,15 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
 
   // ── Court handlers ────────────────────────────────────────
   function addCourt() {
-    setEditCourts(prev => [...prev, { name: '', sportType: 'futevolei', surface: 'Areia', pricePerHour: '120', isActive: true, isNew: true }]);
+    setEditCourts(prev => [...prev, { name: '', sports: ['futevolei'], isActive: true, isNew: true }]);
   }
-  function updateCourt(idx: number, field: 'name' | 'sportType' | 'surface' | 'pricePerHour' | 'isActive', value: string | boolean) {
+  function updateCourt(idx: number, field: 'name' | 'isActive', value: string | boolean) {
     setEditCourts(prev => prev.map((c, i) => i === idx ? { ...c, [field]: value } : c));
+  }
+  function toggleSport(idx: number, sport: string) {
+    setEditCourts(prev => prev.map((c, i) => i !== idx ? c : {
+      ...c, sports: c.sports.includes(sport) ? c.sports.filter(s => s !== sport) : [...c.sports, sport],
+    }));
   }
   function markDeleteCourt(idx: number) {
     const c = editCourts[idx];
@@ -225,6 +234,10 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
   // ── Save ──────────────────────────────────────────────────
   async function handleSave() {
     if (!venue?.id) return;
+    if (hours?.some(d => d && !isValidDay(d))) { setSaveError('Confira o horário de funcionamento: o fechamento precisa ser depois da abertura.'); return; }
+    const noSport = editCourts.findIndex(c => !c.toDelete && c.sports.length === 0);
+    if (noSport >= 0) { setSaveError(`Escolha pelo menos uma modalidade para "${editCourts[noSport].name || `Quadra ${noSport + 1}`}".`); return; }
+    setSaveError('');
     setSaving(true);
 
     // Upload new photos
@@ -238,38 +251,50 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     // Update venue
     const { data: updatedVenue, error: venueError } = await supabase
       .from('venues')
-      .update({ name, email, phone, address, city, description })
+      .update({
+        name, email, phone, address, city, description,
+        ...(hours ? { weekly_hours: hours, opening_hours: weeklyHoursText(hours) } : {}),
+      })
       .eq('id', venue.id)
       .select().single();
-    if (venueError) { console.error(venueError); setSaving(false); return; }
+    if (venueError) { setSaveError(`Não foi possível salvar: ${venueError.message}`); setSaving(false); return; }
 
     // Process courts
+    const courtErrors: string[] = [];
     for (let i = 0; i < editCourts.length; i++) {
       const c = editCourts[i];
+      // A principal precisa ser uma das ativas: é por ela que os jogadores encontram a quadra.
+      // Preço fica nos horários e o piso é sempre areia por enquanto: não se editam aqui.
+      const main = c.sports.find(s => ACTIVE_SPORTS.includes(s)) ?? c.sports[0];
+      const sportFields = { sport_type: main, sport_types: [main, ...c.sports.filter(s => s !== main)] };
+      let error: { message: string } | null = null;
       if (c.toDelete && c.id) {
-        await supabase.from('courts').update({ is_active: false }).eq('id', c.id);
+        ({ error } = await supabase.from('courts').update({ is_active: false }).eq('id', c.id));
       } else if (c.isNew) {
-        await supabase.from('courts').insert({
+        ({ error } = await supabase.from('courts').insert({
           venue_id: venue.id,
           name: c.name.trim() || `Quadra ${i + 1}`,
-          sport_type: c.sportType,
-          surface: c.surface,
+          ...sportFields,
+          surface: 'Areia',
           is_active: c.isActive,
-          price_per_hour: Number(c.pricePerHour) || 120,
           amenities,
           images: finalImages,
-        });
+        }));
       } else if (c.id) {
-        await supabase.from('courts').update({
+        ({ error } = await supabase.from('courts').update({
           name: c.name.trim(),
-          sport_type: c.sportType,
-          surface: c.surface,
+          ...sportFields,
           is_active: c.isActive,
-          price_per_hour: Number(c.pricePerHour) || 120,
           amenities,
           images: finalImages,
-        }).eq('id', c.id);
+        }).eq('id', c.id));
       }
+      if (error) courtErrors.push(`${c.name || `Quadra ${i + 1}`} (${error.message})`);
+    }
+    if (courtErrors.length) {
+      setSaveError(`Não foi possível salvar: ${courtErrors.join(', ')}`);
+      setSaving(false);
+      return;
     }
 
     setImages(finalImages);
@@ -311,6 +336,10 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
           </div>
         )}
       </div>
+
+      {saveError && isEditing && (
+        <p role="alert" className="text-sm text-red-700 bg-red-50 border-2 border-red-200 rounded-2xl px-4 py-3">{saveError}</p>
+      )}
 
       {/* Incomplete profile banner */}
       {missingFields.length > 0 && !isEditing && (
@@ -444,6 +473,13 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                 </div>
               </div>
 
+              {/* Horário de funcionamento */}
+              <div>
+                <p className="block text-sm font-medium text-gray-700 mb-1">Horário de funcionamento</p>
+                <OpeningHoursEditor value={hours} onChange={setHours} />
+                <p className="text-xs text-gray-400 mt-1">Aparece para os jogadores. Os horários de reserva continuam sendo criados na Agenda.</p>
+              </div>
+
               {/* Descrição */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Descrição</label>
@@ -458,13 +494,14 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                 { icon: <Mail className="w-4 h-4 text-purple-500" />, label: 'Email', value: venue?.email },
                 { icon: <Phone className="w-4 h-4 text-purple-500" />, label: 'Telefone', value: venue?.phone },
                 { icon: <MapPin className="w-4 h-4 text-purple-500" />, label: 'Endereço', value: venue?.address ? `${venue.address}${venue.city ? ', ' + venue.city : ''}` : null },
+                { icon: <Clock className="w-4 h-4 text-purple-500" />, label: 'Horário de funcionamento', value: venue?.opening_hours },
               ].map(({ icon, label, value }) => (
                 <div key={label} className={`flex items-start gap-3 p-3 rounded-xl ${value ? 'bg-gray-50' : 'bg-amber-50 border border-amber-100'}`}>
                   <div className="mt-0.5">{icon}</div>
                   <div>
                     <p className="text-xs text-gray-500 font-medium">{label}</p>
                     {value
-                      ? <p className="text-sm text-gray-900 font-semibold">{value}</p>
+                      ? <p className="text-sm text-gray-900 font-semibold whitespace-pre-line">{value}</p>
                       : <p className="text-xs text-amber-600 font-medium">Não preenchido</p>
                     }
                   </div>
@@ -582,30 +619,19 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                         className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm" />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-600 mb-1">Modalidade</label>
-                        <select value={c.sportType} onChange={e => updateCourt(idx, 'sportType', e.target.value)}
-                          className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm bg-white">
-                          {SPORT_TYPES.filter(t => ACTIVE_SPORTS.includes(t.id) || t.id === c.sportType).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-600 mb-1">Superfície</label>
-                        <select value={c.surface} onChange={e => updateCourt(idx, 'surface', e.target.value)}
-                          className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm bg-white">
-                          {SURFACES.map(s => <option key={s}>{s}</option>)}
-                        </select>
-                      </div>
-                    </div>
-
                     <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1">Preço por hora (R$)</label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">R$</span>
-                        <input type="number" value={c.pricePerHour} onChange={e => updateCourt(idx, 'pricePerHour', e.target.value)}
-                          min="0" step="10"
-                          className="w-full pl-9 pr-3 py-2.5 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm" />
+                      <p className="block text-xs font-semibold text-gray-600 mb-1">Modalidades <span className="font-normal text-gray-400">(pode marcar mais de uma)</span></p>
+                      <div className="flex flex-wrap gap-2">
+                        {SPORT_TYPES.filter(t => ACTIVE_SPORTS.includes(t.id) || courtSports(courts.find(x => x.id === c.id)).includes(t.id)).map(t => {
+                          const on = c.sports.includes(t.id);
+                          return (
+                            <button key={t.id} type="button" aria-pressed={on} onClick={() => toggleSport(idx, t.id)}
+                              className={`px-3 py-1.5 rounded-full text-sm font-medium border-2 transition-all ${
+                                on ? 'border-purple-600 bg-purple-600 text-white' : 'border-gray-200 text-gray-500 hover:border-purple-400'}`}>
+                              {on && <Check className="w-3 h-3 inline mr-1" />}{t.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -638,13 +664,11 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-gray-900 text-sm truncate">{c.name}</p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {SPORT_TYPES.find(t => t.id === c.sport_type)?.label ?? c.sport_type}
-                        {c.surface && <> · {c.surface}</>}
+                        {courtSports(c).map(s => SPORT_TYPES.find(t => t.id === s)?.label ?? s).join(' · ')}
                         {!c.is_active && <span className="ml-1.5 text-amber-500 font-semibold">Inativa</span>}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="text-sm font-bold text-purple-600">R$ {c.price_per_hour}/h</span>
                       <button
                         onClick={() => setScheduleCourtId(c.id)}
                         title="Configurar horários"

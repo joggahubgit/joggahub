@@ -12,3 +12,4 @@ export * from '../../../src/app/lib/futevoleiQuiz';
 export * from '../../../src/app/lib/classSchedule';
 export * from '../../../src/app/lib/emailHtml';
 export * from '../../../src/app/lib/courtPricing';
+export * from '../../../src/app/lib/openingHours';

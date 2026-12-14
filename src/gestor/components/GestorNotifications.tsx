@@ -133,25 +133,21 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
 
       const classItems = await loadClassItems(venueId, since);
 
-      // Slots (last 14 days)
-      const { data: slots } = await supabase
-        .from('slots').select('id, court_id, start_time')
-        .in('court_id', courts.map(c => c.id))
-        .gte('start_time', since.toISOString());
-      if (!slots?.length) { setItems(classItems); return; }
-      const slotMap: Record<string, { court_id: string; start_time: string }> = {};
-      slots.forEach(s => { slotMap[s.id] = s; });
-
-      // Bookings for those slots
-      const { data: bookings } = await supabase
+      // Latest bookings of slots from the last 14 days on. Filtered by court in the
+      // database: a list of slot ids would be refused (a club has over a thousand).
+      const { data: bookingRows, error: bookingErr } = await supabase
         .from('bookings')
-        .select('id, slot_id, created_by, total_price, payment_status, status, created_at')
-        .in('slot_id', slots.map(s => s.id))
+        .select('id, slot_id, created_by, total_price, payment_status, status, created_at, slots!inner(court_id, start_time)')
+        .in('slots.court_id', courts.map(c => c.id))
+        .gte('slots.start_time', since.toISOString())
         .order('created_at', { ascending: false })
         .limit(60);
+      if (bookingErr) throw bookingErr;
+      // many-to-one embed: PostgREST returns an object, the generated type says array
+      const bookings = (bookingRows ?? []).map(b => ({ ...b, slot: b.slots as unknown as { court_id: string; start_time: string } }));
 
       // Profiles
-      const uids = [...new Set((bookings ?? []).map(b => b.created_by))];
+      const uids = [...new Set(bookings.map(b => b.created_by))];
       const profileMap: Record<string, string> = {};
       if (uids.length) {
         const { data: profiles } = await supabase.from('profiles').select('id, name').in('id', uids);
@@ -188,8 +184,8 @@ export function GestorNotifications({ venueId, onOpenClass }: Props) {
       }
 
       // Build booking items
-      const bookingItems: NotifItem[] = (bookings ?? []).map(b => {
-        const slot = slotMap[b.slot_id];
+      const bookingItems: NotifItem[] = bookings.map(b => {
+        const slot = b.slot;
         const court = slot ? (courtMap[slot.court_id] ?? '—') : '—';
         const player = profileMap[b.created_by] ?? 'Jogador';
         const when = slot ? slotLabel(slot.start_time) : '—';

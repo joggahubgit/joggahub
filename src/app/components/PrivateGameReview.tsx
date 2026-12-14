@@ -131,6 +131,7 @@ export default function PrivateGameReview() {
           price: payMode === 'split' ? holdTotal : total,
           payMode: payMode ?? 'full',
           gameType,
+          courtSport,
           successUrl,
           cancelUrl,
         },

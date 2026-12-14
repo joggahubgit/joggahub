@@ -68,6 +68,30 @@ export const ACTIVE_SPORTS = ['futevolei', 'beach_tennis'];
 export const TEAM_SPORTS = ['futevolei', 'beach_tennis'];
 export const hasTeams = (sportType: string | null | undefined) => TEAM_SPORTS.includes(sportType ?? '');
 
+interface CourtSportFields { sport_type?: string | null; sport_types?: string[] | null }
+
+/**
+ * Every sport played on a court, main one first. `sport_types` is empty on courts
+ * saved before a court could have more than one. Mirrored in _shared/checkout.ts.
+ */
+export function courtSports(court: CourtSportFields | null | undefined): string[] {
+  const main = court?.sport_type;
+  if (!main) return [];
+  const all = court?.sport_types ?? [];
+  return all.includes(main) ? [main, ...all.filter(s => s !== main)] : [main];
+}
+
+/** The ones players can pick right now. */
+export const bookableSports = (court: CourtSportFields | null | undefined) =>
+  courtSports(court).filter(s => ACTIVE_SPORTS.includes(s));
+
+/**
+ * Sport of a game. The court may have several, so the game's own value wins;
+ * old rows may hold the 'football' default, and for those the court's is used.
+ */
+export const gameSport = (gameValue: string | null | undefined, courtValue: string | null | undefined): string =>
+  (hasTeams(gameValue) ? gameValue : courtValue ?? gameValue) ?? '';
+
 /** Lower-case name for the middle of a sentence ("partida de futevôlei"). */
 export const teamSportName = (sportType: string | null | undefined) =>
   sportType === 'beach_tennis' ? 'beach tennis' : 'futevôlei';

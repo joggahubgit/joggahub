@@ -66,7 +66,8 @@ function slotCounts(plan: RemovalPlan): Record<SessionKind, number> {
 
 export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
   const [courts, setCourts] = useState<{ id: string; name: string }[]>([]);
-  const [selectedCourtId, setSelectedCourtId] = useState<string>('all');
+  /** 'all' = todas. Ao tocar numa quadra, passa a valer só o que foi marcado. */
+  const [selectedCourts, setSelectedCourts] = useState<'all' | string[]>('all');
   const [startDate, setStartDate] = useState(isoTomorrow);
   const [endDate, setEndDate] = useState(() => lastDayFrom(isoTomorrow()));
   const [selectedDays, setSelectedDays] = useState<string[]>(weekDays.map(d => d.id));
@@ -110,7 +111,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
   /** Lê do banco o que está no filtro e separa livres, reservas/partidas e histórico. */
   async function loadPlan(): Promise<RemovalPlan> {
     const dates = new Set(getAffectedDates());
-    const courtIds = selectedCourtId === 'all' ? courts.map(c => c.id) : [selectedCourtId];
+    const courtIds = selectedCourts === 'all' ? courts.map(c => c.id) : selectedCourts;
     if (!dates.size || !courtIds.length) return { free: [], sessions: [], kept: [] };
 
     const slotRows = await fetchPaged<PlanSlot>((from, to) => supabase
@@ -252,6 +253,14 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
     setStep('done'); // a agenda recarrega ao fechar, depois de ver o resumo
   }
 
+  function pickCourts(next: 'all' | string[]) {
+    setSelectedCourts(next);
+    setStep('filter'); setPreview(null); setConfirmed(false);
+  }
+  const toggleCourt = (id: string) => pickCourts(
+    selectedCourts === 'all' ? [id]
+      : selectedCourts.includes(id) ? selectedCourts.filter(c => c !== id) : [...selectedCourts, id]);
+
   function handleClose() {
     if (step === 'executing') return;
     if (step === 'done' && onSaved) onSaved();
@@ -291,23 +300,24 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
             <>
               {/* Quadra */}
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">Quadra</label>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Quadras <span className="font-normal text-gray-400">(pode marcar mais de uma)</span></label>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => { setSelectedCourtId('all'); setStep('filter'); setPreview(null); setConfirmed(false); }}
+                  <button onClick={() => pickCourts('all')} aria-pressed={selectedCourts === 'all'}
                     className={`px-4 py-2 rounded-xl font-semibold text-sm border-2 transition-colors ${
-                      selectedCourtId === 'all' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-700 border-gray-200 hover:border-red-300'
+                      selectedCourts === 'all' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-700 border-gray-200 hover:border-red-300'
                     }`}>
                     Todas
                   </button>
                   {courts.map(c => (
-                    <button key={c.id} onClick={() => { setSelectedCourtId(c.id); setStep('filter'); setPreview(null); setConfirmed(false); }}
+                    <button key={c.id} onClick={() => toggleCourt(c.id)} aria-pressed={selectedCourts !== 'all' && selectedCourts.includes(c.id)}
                       className={`px-4 py-2 rounded-xl font-semibold text-sm border-2 transition-colors ${
-                        selectedCourtId === c.id ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-700 border-gray-200 hover:border-red-300'
+                        selectedCourts !== 'all' && selectedCourts.includes(c.id) ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-700 border-gray-200 hover:border-red-300'
                       }`}>
                       {c.name}
                     </button>
                   ))}
                 </div>
+                {selectedCourts.length === 0 && <p className="text-xs text-red-600 font-semibold mt-2">Escolha pelo menos uma quadra.</p>}
               </div>
 
               {/* Período */}
@@ -381,7 +391,7 @@ export function RemoveSlots({ onClose, onSaved, venueId }: Props) {
               </div>
 
               {/* Buscar */}
-              <button onClick={loadPreview} disabled={loadingPreview || !!invalidPeriod || selectedDays.length === 0 || courts.length === 0}
+              <button onClick={loadPreview} disabled={loadingPreview || !!invalidPeriod || selectedDays.length === 0 || courts.length === 0 || selectedCourts.length === 0}
                 className="w-full py-3 rounded-xl bg-gray-900 text-white font-semibold hover:bg-gray-800 transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-50">
                 {loadingPreview
                   ? <><Loader2 className="w-4 h-4 animate-spin" /> Buscando horários...</>

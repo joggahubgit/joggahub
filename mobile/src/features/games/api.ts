@@ -5,7 +5,7 @@
  * the backend (cron / edge functions).
  */
 import { supabase } from '@/lib/supabase';
-import { ACTIVE_SPORTS, CAPTURE_CUTOFF_HOURS, getMinPlayersForSport, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs, wallNowIso } from '@/lib/shared';
+import { ACTIVE_SPORTS, CAPTURE_CUTOFF_HOURS, gameSport, getMinPlayersForSport, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs, wallNowIso } from '@/lib/shared';
 
 const ACTIVE = ['scheduled', 'confirmed_booking'];
 
@@ -50,7 +50,7 @@ export interface UpcomingGame {
 /** Games the user organizes or plays in, starting from now (mirrors Home.fetchUpcomingGames). */
 export async function fetchUpcomingGames(userId: string): Promise<UpcomingGame[]> {
   const now = wallNowIso();
-  const cols = 'id, court_id, scheduled_at, scheduled_end_at, current_players, max_players, organizer_id, is_open, booking_id, status';
+  const cols = 'id, court_id, scheduled_at, scheduled_end_at, current_players, max_players, organizer_id, is_open, booking_id, status, sport_type';
 
   const [org, mine] = await Promise.all([
     supabase.from('games').select(cols).eq('organizer_id', userId).in('status', ACTIVE).gte('scheduled_at', now),
@@ -105,7 +105,7 @@ export async function fetchUpcomingGames(userId: string): Promise<UpcomingGame[]
       id: g.id,
       courtName: court?.name ?? 'Quadra',
       venueName: venues[court?.venue_id]?.name ?? '',
-      sport: court?.sport_type ?? '',
+      sport: gameSport(g.sport_type, court?.sport_type),
       scheduledAt: g.scheduled_at,
       endAt: g.scheduled_end_at ?? null,
       currentPlayers: g.current_players ?? 0,
@@ -136,7 +136,7 @@ export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
   let q = supabase
     .from('games')
     // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-    .select('id, court_id, scheduled_at, scheduled_end_at, current_players, max_players, price_per_player, game_type, courts!inner(venues!inner(is_public))')
+    .select('id, court_id, scheduled_at, scheduled_end_at, current_players, max_players, price_per_player, game_type, sport_type, courts!inner(venues!inner(is_public))')
     .eq('courts.venues.is_public', true)
     .in('courts.sport_type', ACTIVE_SPORTS)
     .eq('is_open', true)
@@ -160,7 +160,7 @@ export async function fetchOpenGames(limit?: number): Promise<OpenGame[]> {
       courtName: court?.name ?? 'Quadra',
       venueName: venue?.name ?? '',
       venueAddress: venue?.address ?? '',
-      sport: court?.sport_type ?? '',
+      sport: gameSport(g.sport_type, court?.sport_type),
       scheduledAt: g.scheduled_at,
       endsAt: g.scheduled_end_at ?? null,
       currentPlayers: g.current_players ?? 0,
@@ -218,8 +218,7 @@ export async function fetchGameDetail(id: string): Promise<GameDetail | null> {
   const { courts, venues } = await courtsAndVenues(game.court_id ? [game.court_id] : []);
   const court = courts[game.court_id];
   const venue = venues[court?.venue_id];
-  // Court sport is authoritative (games.sport_type may hold the 'football' default).
-  const sport = court?.sport_type ?? game.sport_type ?? '';
+  const sport = gameSport(game.sport_type, court?.sport_type);
 
   const { data: gp, error: gpErr } = await supabase
     .from('game_players')

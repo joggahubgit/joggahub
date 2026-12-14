@@ -4,7 +4,7 @@
  * the same corrections are applied to the displayed status only.
  */
 import { supabase } from '@/lib/supabase';
-import { getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs } from '@/lib/shared';
+import { gameSport, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs } from '@/lib/shared';
 
 export type BookingType = 'slot' | 'game_organizer' | 'game_player';
 
@@ -84,7 +84,7 @@ async function gameItems(userId: string): Promise<BookingItem[]> {
 
   return all.map(g => {
     const c = court[g.court_id];
-    const sport = c?.sport_type ?? g.sport_type ?? '';
+    const sport = gameSport(g.sport_type, c?.sport_type);
     let status: string = g.status ?? 'scheduled';
     const isPrivate = !g.is_open && !!g.booking_id;
     if (status === 'scheduled') {

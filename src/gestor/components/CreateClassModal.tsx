@@ -7,6 +7,7 @@ import {
 } from '@/app/lib/classSchedule';
 import { localDateStr } from './ScheduleGrid';
 import { brNow } from '@/app/lib/wallClock';
+import { CourtSportField, useCourtSport } from './CourtSportField';
 
 interface Props {
   venueId: string;
@@ -14,7 +15,7 @@ interface Props {
   onCreated: (classId: string) => void;
 }
 
-interface Court { id: string; name: string; sport_type: string }
+interface Court { id: string; name: string; sport_type: string; sport_types: string[] | null }
 
 // Horários de 30 em 30 min (mesma grade dos slots).
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
@@ -92,6 +93,7 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
   const today = localDateStr(brNow());
   const [courts, setCourts] = useState<Court[]>([]);
   const [courtId, setCourtId] = useState('');
+  const court = useCourtSport(courts.find(c => c.id === courtId));
   const [title, setTitle] = useState('');
   const [coach, setCoach] = useState('');
   const [description, setDescription] = useState('');
@@ -106,7 +108,7 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
-    supabase.from('courts').select('id, name, sport_type').eq('venue_id', venueId).neq('is_active', false).order('name')
+    supabase.from('courts').select('id, name, sport_type, sport_types').eq('venue_id', venueId).neq('is_active', false).order('name')
       .then(({ data }) => {
         setCourts(data ?? []);
         if (data?.length) setCourtId(data[0].id);
@@ -126,6 +128,7 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
   if (title.trim().length < 3) fieldErrors.push('Dê um nome ao curso (mín. 3 letras).');
   if (coach.trim().length < 2) fieldErrors.push('Informe o nome do professor.');
   if (!courtId) fieldErrors.push('Escolha a quadra.');
+  if (court.missing) fieldErrors.push('Escolha a modalidade.');
   if (!(capNum >= 1 && capNum <= 50)) fieldErrors.push('Vagas: de 1 a 50.');
   if (!(priceNum > 0)) fieldErrors.push('Informe o preço do curso.');
   const scheduleErrors = sessions.length
@@ -169,6 +172,7 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
       p_schedule_mode: 'custom',
       p_sessions: sessionsPayload(sessions),
     });
+    if (!error) await court.saveOnClass(data as string);
     setSaving(false);
     if (error) { setServerError(error.message); return; }
     onCreated(data as string);
@@ -229,6 +233,7 @@ export function CreateClassModal({ venueId, onClose, onCreated }: Props) {
               <input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="Ex.: 400" className={input} />
             </div>
           </div>
+          <CourtSportField court={court} labelClass={label} />
           {priceNum > 0 && (
             <p className="text-xs text-gray-500 -mt-3">
               O aluno paga {formatBRL(priceNum + classServiceFee(priceNum))} no app ({formatBRL(priceNum)} do curso + {formatBRL(classServiceFee(priceNum))} de taxa de serviço).

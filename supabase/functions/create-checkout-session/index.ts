@@ -12,7 +12,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   CAPTURE_CUTOFF_HOURS, METADATA_VERSION, SPORT_LABELS, UserError, assertReturnUrl, checkoutExpiresAt,
-  corsHeaders, durationOrNull, gameTypeOf, json, playerRule, priceBooking, round2, serviceFeeFor, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
+  corsHeaders, durationOrNull, gameTypeOf, json, playerRule, priceBooking, round2, serviceFeeFor, sportForGame, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
 } from '../_shared/checkout.ts';
 import { hasTeams } from '../_shared/setRules.ts';
 import { customerFor, scheduledCheckoutParams, shouldSchedule } from '../_shared/scheduled.ts';
@@ -70,17 +70,18 @@ serve(async (req) => {
 
       const court = await loadCourt(db, slot.court_id);
       const { courtPrice } = await priceBooking(db, court, slot, durationMins);
-      const rule = playerRule(court.sport_type);
+      const sport = sportForGame(court, body.courtSport);
+      const rule = playerRule(sport);
       vagaPrice = round2(courtPrice / rule.min);
       const requested = Number(body.maxPlayers);
       const maxPlayers = requested >= rule.min && requested <= rule.max ? requested : rule.max;
 
       captureManual = true;
       startIso = slot.start_time;
-      label = { sport: court.sport_type, court: court.name, venue: court.venueName, ...wallLabel(slot.start_time) };
+      label = { sport, court: court.name, venue: court.venueName, ...wallLabel(slot.start_time) };
       metadata = {
         kind: 'organizer', slotId: slot.id, courtId: slot.court_id, durationMins: String(durationMins),
-        maxPlayers: String(maxPlayers), sport: court.sport_type, vagaPrice: String(vagaPrice), courtPrice: String(courtPrice),
+        maxPlayers: String(maxPlayers), sport, vagaPrice: String(vagaPrice), courtPrice: String(courtPrice),
         gameType: gameTypeOf(body.gameType),
       };
     } else if (mode === 'join_self' || mode === 'join_other' || mode === 'pay_reservation') {
@@ -204,7 +205,7 @@ serve(async (req) => {
 // deno-lint-ignore no-explicit-any
 async function loadCourt(db: any, courtId: string) {
   const { data: court } = await db.from('courts')
-    .select('id, name, sport_type, price_per_hour, venues(name, is_public)')
+    .select('id, name, sport_type, sport_types, price_per_hour, venues(name, is_public)')
     .eq('id', courtId).maybeSingle();
   if (!court) throw new UserError('Quadra não encontrada');
   // Arena escondida (demonstração ou ainda não operando): não aceita pagamento

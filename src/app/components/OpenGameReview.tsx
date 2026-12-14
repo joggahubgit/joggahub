@@ -106,6 +106,7 @@ export default function OpenGameReview() {
         durationMins,
         maxPlayers: Number(state.maxPlayers),
         gameType: state.gameType,
+        courtSport: state.courtSport,
         captureManual: true,
         successUrl: `${origin}/payment-success?${successParams}&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${origin}/court-details/${state.courtId}`,

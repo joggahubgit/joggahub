@@ -32,6 +32,8 @@ interface CheckoutParams {
   team?: 'a' | 'b';
   /** Organizer flow: roster size the organizer picked (validated by the server) */
   maxPlayers?: number;
+  /** Organizer flow: sport picked for the game (the court may have several) */
+  courtSport?: string;
   /** Organizer flow: competitive (counts for ranking) or casual (friendly) */
   gameType?: GameType;
   /** join_other: the player being paid for (the payer always comes from the session) */

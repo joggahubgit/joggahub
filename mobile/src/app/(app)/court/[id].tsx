@@ -17,6 +17,7 @@ import {
   BOOKING_DURATIONS, BOOKING_DURATION_LABEL, formatBRL, getMaxPlayersForSport, getMinPlayersForSport, type BookingDuration, type GameType,
 } from '@/lib/shared';
 import { GameTypePicker } from '@/components/GameType';
+import { SportPicker } from '@/components/SportPicker';
 import { useRealtimeRefetch } from '@/lib/useRealtimeRefetch';
 import { CLASSES_ENABLED } from '@/lib/features';
 import { CourtClassesTab } from '@/features/classes/CourtClassesTab';
@@ -74,7 +75,7 @@ function CourtBlock({ court, children }: { court: VenueCourt; children: React.Re
       <View className="flex-row items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
         <View>
           <Text className="font-bold text-gray-900 text-base">{court.name}</Text>
-          {!!court.sport && <Text className="text-xs text-gray-500">{sportLabel(court.sport)}</Text>}
+          {court.sports.length > 0 && <Text className="text-xs text-gray-500">{court.sports.map(sportLabel).join(' · ')}</Text>}
         </View>
       </View>
       <View className="p-4">{children}</View>
@@ -117,6 +118,8 @@ export default function CourtDetails() {
   const [payMode, setPayMode] = useState<'full' | 'split'>('full');
   // Competitive or friendly: the player must pick, so it starts empty
   const [gameType, setGameType] = useState<GameType | null>(null);
+  // On a court with more than one sport the player must pick; starts empty
+  const [chosenSport, setChosenSport] = useState<string | null>(null);
 
   const page = useQuery({ queryKey: ['court', id], queryFn: () => fetchCourtPage(id), enabled: !!id });
   const venueCourts = page.data?.courts ?? [];
@@ -170,7 +173,17 @@ export default function CourtDetails() {
   const images = court.images;
   const slotsByCourt = grid.data ?? {};
   const webUrl = `${getEnv().webUrl}/court-details/${id}`;
-  const sportFor = (courtId: string) => venueCourts.find(c => c.id === courtId)?.sport ?? '';
+  const sportsOf = (courtId: string) => venueCourts.find(c => c.id === courtId)?.sports ?? [];
+  /** The player's pick, or the court's main sport while there is none. */
+  const sportFor = (courtId: string) => sportsOf(courtId).find(s => s === chosenSport) ?? sportsOf(courtId)[0] ?? '';
+  /** What is still missing before the review, or null when ready. */
+  const missingChoice = (courtId: string) => {
+    const sports = sportsOf(courtId);
+    if (sports.length > 1 && !sports.includes(chosenSport ?? '')) return 'Escolha a modalidade';
+    return gameType ? null : 'Escolha o tipo';
+  };
+  const privateMissing = selectedSlot ? missingChoice(selectedSlot.courtId) : null;
+  const openMissing = selectedOpenSlot ? missingChoice(selectedOpenSlot.courtId) : null;
 
   const daySlots = Object.values(slotsByCourt).flat();
   /** Start times to show: the ones that fit before closing, plus any with a game to open. */
@@ -475,6 +488,7 @@ export default function CourtDetails() {
                     </View>
                   </View>
 
+                  <SportPicker sports={sportsOf(selectedSlot.courtId)} value={chosenSport} onChange={setChosenSport} />
                   <GameTypePicker value={gameType} onChange={setGameType} />
 
                   <View>
@@ -524,7 +538,7 @@ export default function CourtDetails() {
                       <Text className="text-gray-600 font-semibold text-sm">Cancelar</Text>
                     </Pressable>
                     <Pressable
-                      disabled={!gameType}
+                      disabled={!!privateMissing}
                       onPress={() =>
                         router.push({
                           pathname: '/private-game-review',
@@ -544,9 +558,9 @@ export default function CourtDetails() {
                           },
                         })
                       }
-                      className={`flex-1 py-3 rounded-xl items-center ${gameType ? 'bg-violet-600 active:bg-violet-700' : 'bg-gray-200'}`}
+                      className={`flex-1 py-3 rounded-xl items-center ${privateMissing ? 'bg-gray-200' : 'bg-violet-600 active:bg-violet-700'}`}
                     >
-                      <Text className={`font-bold text-base ${gameType ? 'text-white' : 'text-gray-500'}`}>{gameType ? 'Ver revisão →' : 'Escolha o tipo'}</Text>
+                      <Text className={`font-bold text-base ${privateMissing ? 'text-gray-500' : 'text-white'}`}>{privateMissing ?? 'Ver revisão →'}</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -702,7 +716,7 @@ export default function CourtDetails() {
                         <Text className="text-gray-600 font-semibold text-sm">Cancelar</Text>
                       </Pressable>
                       <Pressable
-                        disabled={!gameType}
+                        disabled={!!openMissing}
                         onPress={() =>
                           router.push({
                             pathname: '/open-game-review',
@@ -722,9 +736,9 @@ export default function CourtDetails() {
                             },
                           })
                         }
-                        className={`flex-1 py-3 rounded-xl items-center justify-center ${gameType ? 'bg-gray-900 active:bg-gray-800' : 'bg-gray-200'}`}
+                        className={`flex-1 py-3 rounded-xl items-center justify-center ${openMissing ? 'bg-gray-200' : 'bg-gray-900 active:bg-gray-800'}`}
                       >
-                        <Text className={`font-bold text-sm ${gameType ? 'text-white' : 'text-gray-500'}`}>{gameType ? 'Revisar partida' : 'Escolha o tipo'}</Text>
+                        <Text className={`font-bold text-sm ${openMissing ? 'text-gray-500' : 'text-white'}`}>{openMissing ?? 'Revisar partida'}</Text>
                       </Pressable>
                     </View>
                   </View>

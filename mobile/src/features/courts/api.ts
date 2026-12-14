@@ -1,14 +1,13 @@
 /** Read-only court/venue queries, ported from FindCourts, Home and CourtDetails (web). */
 import { supabase } from '@/lib/supabase';
 import { buildSlotGrid, type RawSlot, type SlotItem } from './schedule';
-import { ACTIVE_SPORTS, wallNowIso, wallNowMs } from '@/lib/shared';
+import { ACTIVE_SPORTS, bookableSports, wallNowIso, wallNowMs } from '@/lib/shared';
 
 export interface CourtListItem {
   id: string;
   name: string;
-  sport: string;
+  sports: string[];
   surface: string | null;
-  pricePerHour: number;
   minSlotPrice: number | null;
   image: string | null;
   venueId: string;
@@ -24,7 +23,7 @@ export interface CourtListItem {
 export async function fetchCourts(): Promise<CourtListItem[]> {
   const { data: courts, error } = await supabase
     .from('courts')
-    .select('id, name, venue_id, images, price_per_hour, sport_type, surface, rating, review_count, is_active, venues!inner(is_public)')
+    .select('id, name, venue_id, images, price_per_hour, sport_type, sport_types, surface, rating, review_count, is_active, venues!inner(is_public)')
     .neq('is_active', false)
     .in('sport_type', ACTIVE_SPORTS)
     .eq('venues.is_public', true); // arena escondida (ex.: demonstração) fica de fora
@@ -36,20 +35,25 @@ export async function fetchCourts(): Promise<CourtListItem[]> {
   if (vErr) throw vErr;
   const venueById = Object.fromEntries((venues ?? []).map(v => [v.id, v]));
 
-  const today = wallNowIso().substring(0, 10);
+  // The price lives in the open slots: cheapest one per court. One small query per
+  // court, because all slots together pass the 1000-row limit.
+  const now = wallNowIso();
   const until = new Date(wallNowMs() + 14 * 86_400_000).toISOString().substring(0, 10);
-  const { data: slots } = await supabase
+  const cheapest = await Promise.all(courts.map(c => supabase
     .from('slots')
-    .select('court_id, price_override')
-    .in('court_id', courts.map(c => c.id))
-    .gte('start_time', `${today}T00:00:00`)
+    .select('price_override')
+    .eq('court_id', c.id)
+    .eq('is_available', true)
+    .gte('start_time', now)
     .lte('start_time', `${until}T23:59:59`)
-    .eq('is_available', true);
+    .order('price_override', { ascending: true, nullsFirst: false })
+    .limit(1)));
   const minPrice: Record<string, number> = {};
-  for (const s of slots ?? []) {
-    if (s.price_override == null) continue;
-    if (minPrice[s.court_id] == null || s.price_override < minPrice[s.court_id]) minPrice[s.court_id] = s.price_override;
-  }
+  courts.forEach((c, i) => {
+    const slot = cheapest[i].data?.[0];
+    const price = slot && (slot.price_override ?? c.price_per_hour); // old slots have no price of their own
+    if (price) minPrice[c.id] = price;
+  });
 
   return courts
     .map(c => {
@@ -57,9 +61,8 @@ export async function fetchCourts(): Promise<CourtListItem[]> {
       return {
         id: c.id,
         name: c.name,
-        sport: c.sport_type ?? '',
+        sports: bookableSports(c),
         surface: c.surface ?? null,
-        pricePerHour: c.price_per_hour ?? 0,
         minSlotPrice: minPrice[c.id] ?? null,
         image: c.images?.[0] ?? null,
         venueId: c.venue_id,
@@ -77,7 +80,8 @@ export async function fetchCourts(): Promise<CourtListItem[]> {
 export interface VenueCourt {
   id: string;
   name: string;
-  sport: string;
+  /** Sports players can pick on this court, main one first. */
+  sports: string[];
   pricePerHour: number;
 }
 
@@ -108,11 +112,11 @@ export async function fetchCourtPage(courtId: string): Promise<CourtPage | null>
   if (!court) return null;
 
   let venue: CourtPage['venue'] = null;
-  let courts: VenueCourt[] = [{ id: court.id, name: court.name, sport: court.sport_type ?? '', pricePerHour: court.price_per_hour ?? 0 }];
+  let courts: VenueCourt[] = [{ id: court.id, name: court.name, sports: bookableSports(court), pricePerHour: court.price_per_hour ?? 0 }];
   if (court.venue_id) {
     const [{ data: v }, { data: siblings }] = await Promise.all([
       supabase.from('venues').select('id, name, address, city, phone, email, description, opening_hours').eq('id', court.venue_id).maybeSingle(),
-      supabase.from('courts').select('id, name, sport_type, price_per_hour').eq('venue_id', court.venue_id).neq('is_active', false).in('sport_type', ACTIVE_SPORTS).order('name'),
+      supabase.from('courts').select('id, name, sport_type, sport_types, price_per_hour').eq('venue_id', court.venue_id).neq('is_active', false).in('sport_type', ACTIVE_SPORTS).order('name'),
     ]);
     if (v) {
       venue = {
@@ -127,7 +131,7 @@ export async function fetchCourtPage(courtId: string): Promise<CourtPage | null>
       };
     }
     if (siblings?.length) {
-      courts = siblings.map(s => ({ id: s.id, name: s.name, sport: s.sport_type ?? '', pricePerHour: s.price_per_hour ?? 0 }));
+      courts = siblings.map(s => ({ id: s.id, name: s.name, sports: bookableSports(s), pricePerHour: s.price_per_hour ?? 0 }));
     }
   }
 

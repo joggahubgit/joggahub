@@ -24,7 +24,7 @@ interface Props {
   initialDate?: string | null;
 }
 
-interface Court { id: string; name: string; }
+interface Court { id: string; name: string; sport_type: string; sport_types: string[] | null }
 interface Slot {
   id: string;
   court_id: string;
@@ -154,7 +154,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       const { fromDate, toDate } = getFetchRange();
 
       const { data: courtRows, error: courtError } = await supabase
-        .from('courts').select('id, name').eq('venue_id', venueId).neq('is_active', false);
+        .from('courts').select('id, name, sport_type, sport_types').eq('venue_id', venueId).neq('is_active', false);
       if (courtError) console.error('[Calendar] courts error', courtError);
 
       const validCourts = courtRows ?? [];
@@ -671,13 +671,13 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
           venueId={venueId}
           initialCourtId={createCourtId}
           onClose={() => setShowCreateSlot(false)}
-          onSaved={({ firstDate, courtId }) => {
+          onSaved={({ firstDate, courtIds }) => {
             // Abre direto na quadra e no primeiro dia criados: na semana, com todas
             // as quadras, o que acabou de ser criado pode ficar fora da tela
             const d = new Date(firstDate + 'T12:00:00');
             setFocusedDate(d);
             setWeekStart(startOfWeek(d));
-            setSelectedCourtId(courtId);
+            setSelectedCourtId(courtIds.length === 1 ? courtIds[0] : 'all');
             setViewMode('day');
             setShowCreateSlot(false);
             // Force refetch after React re-renders with the new state.
@@ -707,6 +707,7 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       {selectedDynamic && (
         <DynamicSlotModal
           courtId={selectedDynamic.courtId}
+          court={courts.find(c => c.id === selectedDynamic.courtId)}
           courtName={selectedDynamic.courtName}
           date={selectedDynamic.date}
           hour={selectedDynamic.hour}

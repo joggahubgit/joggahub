@@ -38,7 +38,7 @@ interface Props  {
   /** Quadra já escolhida ao abrir (senão, a primeira da lista). */
   initialCourtId?: string;
   onClose: () => void;
-  onSaved: (info: { firstDate: string; courtId: string }) => void;
+  onSaved: (info: { firstDate: string; courtIds: string[] }) => void;
 }
 
 let _uid = 1;
@@ -85,7 +85,7 @@ function timelineWidth(start: string, end: string) {
 
 export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Props) {
   const [courts, setCourts]       = useState<Court[]>([]);
-  const [courtId, setCourtId]     = useState('');
+  const [courtIds, setCourtIds]   = useState<string[]>([]);
   const [days, setDays]           = useState<number[]>([]);
   const [startDate, setStartDate] = useState(localIso(1));
   const [endDate, setEndDate]     = useState(localIso(8));
@@ -97,8 +97,13 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
 
   useEffect(() => {
     supabase.from('courts').select('id, name').eq('venue_id', venueId).neq('is_active', false).order('name')
-      .then(({ data }) => { setCourts(data ?? []); if (data?.length) setCourtId((data.find(c => c.id === initialCourtId) ?? data[0]).id); setLoading(false); });
+      .then(({ data }) => { setCourts(data ?? []); if (data?.length) setCourtIds([(data.find(c => c.id === initialCourtId) ?? data[0]).id]); setLoading(false); });
   }, [venueId]);
+
+  /** Na ordem da tela, não na ordem dos cliques. */
+  const chosenCourts = courts.filter(c => courtIds.includes(c.id));
+  const toggleCourt = (id: string) =>
+    setCourtIds(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
 
   function toggleDay(day: number) {
     setDays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b));
@@ -130,20 +135,41 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
   const hasErrors   = Object.keys(bandErrors).length > 0;
   const numDays     = countDays(startDate, endDate, days);
   const slotsPerDay = bands.reduce((s, b) => s + slotCount(b.start, b.end), 0);
-  const totalSlots  = numDays * slotsPerDay;
-  const canSave     = !saving && days.length > 0 && bands.length > 0 && !hasErrors && !!startDate && !!endDate && startDate <= endDate;
+  const totalSlots  = numDays * slotsPerDay * chosenCourts.length;
+  const canSave     = !saving && chosenCourts.length > 0 && days.length > 0 && bands.length > 0 && !hasErrors && !!startDate && !!endDate && startDate <= endDate;
+
+  /** O que criar e o que trocar numa quadra: só horários livres no lugar dos novos; o resto fica. */
+  async function planCourt<T extends { start_time: string; end_time: string }>(courtId: string, times: T[]) {
+    // A busca vai em páginas: passa de 1000 fácil
+    const existing = await fetchPaged<ExistingSlot>((from, to) => supabase
+      .from('slots')
+      .select('id, is_available, start_time, end_time')
+      .eq('court_id', courtId)
+      .gte('end_time', `${startDate}T00:00:00`)
+      .lte('start_time', `${endDate}T23:59:59`)
+      .order('start_time').order('id').range(from, to));
+
+    const freeIds = existing.filter(s => s.is_available).map(s => s.id);
+    const [booked, games, classIds] = await Promise.all([
+      fetchByIds<{ slot_id: string }>(freeIds, chunk => supabase.from('bookings').select('slot_id').in('slot_id', chunk).neq('status', 'cancelled')),
+      fetchByIds<{ slot_id: string }>(freeIds, chunk => supabase.from('games').select('slot_id').in('slot_id', chunk).not('status', 'in', '(cancelled,expired)')),
+      classSlotIds(freeIds),
+    ]);
+    const busyIds = new Set([...booked.map(b => b.slot_id), ...games.map(g => g.slot_id), ...classIds]);
+    return planCreation(times, existing, busyIds);
+  }
 
   async function save() {
     if (!canSave) return;
     setSaving(true); setError('');
+    const done: string[] = []; // quadras já gravadas, para avisar se parar no meio
     try {
       // 1. Build the date range
       const rangeStart = new Date(startDate + 'T12:00:00');
       const rangeEnd   = new Date(endDate   + 'T12:00:00');
 
-      // Collect all (date, band) pairs to insert
-      const toInsert: {
-        court_id: string;
+      // Collect all (date, band) pairs to insert — os mesmos para todas as quadras
+      const times: {
         start_time: string;
         end_time: string;
         is_available: boolean;
@@ -169,8 +195,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
               const mS = String(slotMins % 60).padStart(2, '0');
               const hE = String(Math.floor(nextMins / 60)).padStart(2, '0');
               const mE = String(nextMins % 60).padStart(2, '0');
-              toInsert.push({
-                court_id: courtId,
+              times.push({
                 start_time: `${dateStr}T${hS}:${mS}:00`,
                 end_time:   `${dateStr}T${hE}:${mE}:00`,
                 is_available: true,
@@ -184,52 +209,42 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
         d.setDate(d.getDate() + 1);
       }
 
-      if (toInsert.length === 0) {
+      if (times.length === 0) {
         throw new Error('Nenhum slot a gerar com os parâmetros informados.');
       }
 
-      // 2. O que já existe no período (a busca vai em páginas: passa de 1000 fácil)
-      const existing = await fetchPaged<ExistingSlot>((from, to) => supabase
-        .from('slots')
-        .select('id, is_available, start_time, end_time')
-        .eq('court_id', courtId)
-        .gte('end_time', `${startDate}T00:00:00`)
-        .lte('start_time', `${endDate}T23:59:59`)
-        .order('start_time').order('id').range(from, to));
-
-      const freeIds = existing.filter(s => s.is_available).map(s => s.id);
-      const [booked, games, classIds] = await Promise.all([
-        fetchByIds<{ slot_id: string }>(freeIds, chunk => supabase.from('bookings').select('slot_id').in('slot_id', chunk).neq('status', 'cancelled')),
-        fetchByIds<{ slot_id: string }>(freeIds, chunk => supabase.from('games').select('slot_id').in('slot_id', chunk).not('status', 'in', '(cancelled,expired)')),
-        classSlotIds(freeIds),
-      ]);
-      const busyIds = new Set([...booked.map(b => b.slot_id), ...games.map(g => g.slot_id), ...classIds]);
-
-      // 3. Só troca horários livres que estão no lugar dos novos; o resto fica
-      const { replace, insert } = planCreation(toInsert, existing, busyIds);
-      if (insert.length === 0) {
+      // 2. Planeja todas as quadras antes de gravar qualquer uma
+      const plans = [];
+      for (const court of chosenCourts) plans.push({ court, ...await planCourt(court.id, times) });
+      const created = plans.reduce((n, p) => n + p.insert.length, 0);
+      if (created === 0) {
         throw new Error('Todos os horários neste período já estão reservados ou bloqueados.');
       }
-      for (let i = 0; i < replace.length; i += CHUNK) {
-        const batch = replace.slice(i, i + CHUNK);
-        // Desliga o histórico cancelado antes: apagar o horário apagaria a reserva junto
-        const { error: bookingErr } = await supabase.from('bookings').update({ slot_id: null }).in('slot_id', batch).eq('status', 'cancelled');
-        const { error: gameErr } = await supabase.from('games').update({ slot_id: null }).in('slot_id', batch).in('status', ['cancelled', 'expired']);
-        const { error: delError } = bookingErr || gameErr ? { error: bookingErr ?? gameErr } : await supabase.from('slots').delete().in('id', batch);
-        if (delError) throw new Error(`Erro ao trocar horários existentes: ${delError.message}`);
+      const firstDate = plans.flatMap(p => p.insert).reduce((min, s) => (s.start_time < min ? s.start_time : min), '9999').substring(0, 10);
+
+      // 3. Grava uma quadra de cada vez
+      for (const { court, replace, insert } of plans) {
+        for (let i = 0; i < replace.length; i += CHUNK) {
+          const batch = replace.slice(i, i + CHUNK);
+          // Desliga o histórico cancelado antes: apagar o horário apagaria a reserva junto
+          const { error: bookingErr } = await supabase.from('bookings').update({ slot_id: null }).in('slot_id', batch).eq('status', 'cancelled');
+          const { error: gameErr } = await supabase.from('games').update({ slot_id: null }).in('slot_id', batch).in('status', ['cancelled', 'expired']);
+          const { error: delError } = bookingErr || gameErr ? { error: bookingErr ?? gameErr } : await supabase.from('slots').delete().in('id', batch);
+          if (delError) throw new Error(`Erro ao trocar horários existentes em ${court.name}: ${delError.message}.`);
+        }
+        for (let i = 0; i < insert.length; i += CHUNK) {
+          const batch = insert.slice(i, i + CHUNK).map(s => ({ ...s, court_id: court.id }));
+          const { error: insError } = await supabase.from('slots').insert(batch);
+          if (insError) throw new Error(`Erro ao criar horários em ${court.name}: ${insError.message}.`);
+        }
+        done.push(court.name);
       }
 
-      // 4. Insert in batches of 100
-      for (let i = 0; i < insert.length; i += CHUNK) {
-        const batch = insert.slice(i, i + CHUNK);
-        const { error: insError } = await supabase.from('slots').insert(batch);
-        if (insError) throw new Error(`Erro ao inserir slots: ${insError.message}`);
-      }
-
-      setCreatedCount(insert.length);
-      setTimeout(() => onSaved({ firstDate: insert[0].start_time.substring(0, 10), courtId }), 1800);
+      setCreatedCount(created);
+      setTimeout(() => onSaved({ firstDate, courtIds: chosenCourts.map(c => c.id) }), 1800);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Erro ao salvar');
+      const message = e instanceof Error ? e.message : 'Erro ao salvar';
+      setError(done.length ? `${message} Já foram criados em: ${done.join(', ')}. Pode tentar de novo sem duplicar.` : message);
     } finally {
       setSaving(false);
     }
@@ -243,7 +258,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
         </div>
         <div>
           <p className="font-bold text-gray-900 text-xl">Horários gerados!</p>
-          <p className="text-sm text-gray-500 mt-1">{createdCount} horários criados · {courts.find(c => c.id === courtId)?.name}</p>
+          <p className="text-sm text-gray-500 mt-1">{createdCount} horários criados · {chosenCourts.map(c => c.name).join(', ')}</p>
         </div>
       </div>
     </div>
@@ -271,11 +286,28 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
             {/* Court */}
             {courts.length > 1 && (
               <div>
-                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">Quadra</label>
-                <select value={courtId} onChange={e => setCourtId(e.target.value)}
-                  className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500">
-                  {courts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Quadras</label>
+                  <div className="flex gap-2 text-[11px] font-semibold">
+                    <button onClick={() => setCourtIds(courts.map(c => c.id))} className="text-purple-600 hover:underline">Todas</button>
+                    {courtIds.length > 0 && <><span className="text-gray-300">·</span>
+                    <button onClick={() => setCourtIds([])} className="text-gray-400 hover:underline">Limpar</button></>}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {courts.map(c => {
+                    const on = courtIds.includes(c.id);
+                    return (
+                      <button key={c.id} onClick={() => toggleCourt(c.id)} aria-pressed={on}
+                        className={`px-3 py-2 rounded-lg text-sm font-semibold transition-all ${
+                          on ? 'bg-purple-600 text-white shadow-sm' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                        }`}>
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                {courtIds.length === 0 && <p className="text-xs text-red-600 mt-1.5">Escolha pelo menos uma quadra.</p>}
               </div>
             )}
 
@@ -414,7 +446,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
             </div>
 
             {/* Preview */}
-            {days.length > 0 && bands.length > 0 && !hasErrors && numDays > 0 && (
+            {chosenCourts.length > 0 && days.length > 0 && bands.length > 0 && !hasErrors && numDays > 0 && (
               <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 space-y-2">
                 <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
                   {fmtDate(startDate)} → {fmtDate(endDate)} · {numDays} dia{numDays !== 1 ? 's' : ''} · {days.map(d => DAY_NAMES[d].slice(0, 3)).join(', ')}
@@ -431,7 +463,7 @@ export function CreateSchedule({ venueId, initialCourtId, onClose, onSaved }: Pr
                           <span className="text-gray-400">· R${b.price}{b.extra != null && b.extra !== b.price ? ` + R$${b.extra} adicional` : '/h'}</span>
                         </div>
                         <span className="text-gray-500">
-                          {s} slots × {numDays} dias = <strong className="text-gray-700">{s * numDays}</strong>
+                          {s} slots × {numDays} dia{numDays !== 1 ? 's' : ''}{chosenCourts.length > 1 ? ` × ${chosenCourts.length} quadras` : ''} = <strong className="text-gray-700">{s * numDays * chosenCourts.length}</strong>
                         </span>
                       </div>
                     );

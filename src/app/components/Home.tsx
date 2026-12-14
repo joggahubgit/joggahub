@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '../lib/features';
 import { UpcomingClassCard, useUpcomingClasses } from './classes/UpcomingClassCards';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
-import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, gameSport } from '@/app/lib/gameConfig';
 import { OpenGameCard, fetchOpenGames, type OpenGame } from './OpenGameCard';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
@@ -109,7 +109,7 @@ export default function Home() {
 
         const activeStatuses = ['scheduled', 'confirmed_booking'];
         const [{ data: asOrganizer }, { data: asPlayer }] = await Promise.all([
-          supabase.from('games').select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status')
+          supabase.from('games').select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status, sport_type')
             .eq('organizer_id', userId).in('status', activeStatuses).gte('scheduled_at', now).order('scheduled_at'),
           supabase.from('game_players').select('game_id').eq('player_id', userId),
         ]);
@@ -120,7 +120,7 @@ export default function Home() {
         let playerGames: any[] = [];
         if (playerGameIds.length > 0) {
           const { data } = await supabase.from('games')
-            .select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status')
+            .select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status, sport_type')
             .in('id', playerGameIds).in('status', activeStatuses).gte('scheduled_at', now).order('scheduled_at');
           playerGames = data ?? [];
         }
@@ -165,7 +165,7 @@ export default function Home() {
             const joined = playersByGame[g.id] ?? [];
             const orgPaid = g.id in orgPaidMap ? orgPaidMap[g.id] : true;
             const allPlayers = [{ name: orgName, paid: orgPaid }, ...joined.filter(p => p.name !== orgName)];
-            const sportType = court?.sport_type ?? '';
+            const sportType = gameSport(g.sport_type, court?.sport_type);
 
             // Retroactive confirmation: if a futsal game already has enough players
             // but status wasn't updated (created before this logic was deployed),

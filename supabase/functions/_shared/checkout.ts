@@ -36,6 +36,19 @@ export const SPORT_LABELS: Record<string, string> = {
   football: 'Futebol', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis',
 };
 
+/**
+ * Sport of a new game. A court may have several (courts.sport_types): the choice
+ * must be one of them. Without a choice (older app versions) it is the main one.
+ * Same list as courtSports in src/app/lib/gameConfig.ts.
+ */
+export function sportForGame(court: { sport_type: string; sport_types?: string[] | null }, requested: unknown): string {
+  if (requested == null || requested === '') return court.sport_type;
+  const all = court.sport_types ?? [];
+  const offered = all.includes(court.sport_type) ? all : [court.sport_type];
+  if (!offered.includes(String(requested))) throw new UserError('Esta quadra não tem essa modalidade. Escolha outra.');
+  return String(requested);
+}
+
 /** Service fee: 8% + R$2,50 per transaction (same as before). */
 export const serviceFeeFor = (base: number) => round2(base * 0.08 + 2.5);
 export const round2 = (n: number) => Math.round(n * 100) / 100;

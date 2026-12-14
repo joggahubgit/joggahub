@@ -7,6 +7,7 @@ import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import ScheduledStatusBanner, { useMyScheduledPayment } from './payments/ScheduledStatusBanner';
 import {
   CAPTURE_CUTOFF_HOURS, GAME_TYPE_HINT, PLAYER_CANCEL_CUTOFF_HOURS, gameTypeLabel, getMinPlayersForSport, hasTeams, isFriendly,
+  gameSport,
 } from '@/app/lib/gameConfig';
 import { GameTypeTag } from './GameTypePicker';
 import GameResultSubmit from './GameResultSubmit';
@@ -182,15 +183,15 @@ export default function OpenGamePage() {
         if (inGame) setIsEnrolled(true);
       }
 
-      // Always fetch court to get authoritative sport_type (game.sport_type may be the default 'football')
+      // The court fills in the sport of old games saved with the 'football' default
       let courtSportType = game.sport_type ?? '';
       if (game.court_id) {
         const { data: court } = await supabase.from('courts').select('id, name, sport_type, venue_id').eq('id', game.court_id).single();
         if (court) {
-          courtSportType = court.sport_type ?? courtSportType;
+          courtSportType = gameSport(game.sport_type, court.sport_type);
           if (!passed) {
             setCourtName(court.name);
-            setCourtSport(court.sport_type ?? '');
+            setCourtSport(courtSportType);
             const scheduledAt: string = game.scheduled_at ?? '';
             setDate(scheduledAt.substring(0, 10));
             setTime(scheduledAt.substring(11, 16));
@@ -200,8 +201,7 @@ export default function OpenGamePage() {
         }
       }
 
-      // Retroactive confirmation: uses court sport_type as authoritative source
-      // (game.sport_type may be 'football' default even for futsal courts)
+      // Retroactive confirmation
       let resolvedStatus = game.status ?? 'scheduled';
       if (
         resolvedStatus === 'scheduled' &&

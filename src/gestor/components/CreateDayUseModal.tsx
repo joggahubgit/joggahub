@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase-gestor';
 import { classServiceFee, formatBRL, formatSessionDate } from '@/app/lib/classSchedule';
 import { localDateStr } from './ScheduleGrid';
 import { brNow } from '@/app/lib/wallClock';
+import { CourtSportField, useCourtSport } from './CourtSportField';
 
 interface Props {
   venueId: string;
@@ -16,7 +17,7 @@ interface Props {
   onCreated: (classId: string) => void;
 }
 
-interface Court { id: string; name: string }
+interface Court { id: string; name: string; sport_type: string; sport_types: string[] | null }
 
 export const DAY_USE_MAX_PLAYERS = 12;
 
@@ -29,6 +30,7 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
   const today = localDateStr(brNow());
   const [courts, setCourts] = useState<Court[]>([]);
   const [courtId, setCourtId] = useState('');
+  const court = useCourtSport(courts.find(c => c.id === courtId));
   const [title, setTitle] = useState('Day use');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(initialDate ?? '');
@@ -45,7 +47,7 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
   const [serverError, setServerError] = useState('');
 
   useEffect(() => {
-    supabase.from('courts').select('id, name').eq('venue_id', venueId).neq('is_active', false).order('name')
+    supabase.from('courts').select('id, name, sport_type, sport_types').eq('venue_id', venueId).neq('is_active', false).order('name')
       .then(({ data }) => {
         setCourts(data ?? []);
         if (data?.length) setCourtId(initialCourtId && data.some(c => c.id === initialCourtId) ? initialCourtId : data[0].id);
@@ -59,6 +61,7 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
   const errors: string[] = [];
   if (title.trim().length < 3) errors.push('Dê um nome ao day use (mín. 3 letras).');
   if (!courtId) errors.push('Escolha a quadra.');
+  if (court.missing) errors.push('Escolha a modalidade.');
   if (!date) errors.push('Escolha a data.');
   else if (date < today) errors.push('A data já passou.');
   if (dur < 30) errors.push('O horário de término precisa ser pelo menos 30 min depois do início.');
@@ -80,6 +83,7 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
       p_start: `${date}T${start}`,
       p_end: `${date}T${end}`,
     });
+    if (!error) await court.saveOnClass(data as string);
     setSaving(false);
     if (error) { setServerError(error.message); return; }
     onCreated(data as string);
@@ -114,6 +118,7 @@ export function CreateDayUseModal({ venueId, initialCourtId, initialDate, initia
               <input type="date" value={date} min={today} onChange={e => setDate(e.target.value)} className={input} />
             </div>
           </div>
+          <CourtSportField court={court} labelClass={label} />
 
           <div className="grid grid-cols-2 gap-3">
             <div>

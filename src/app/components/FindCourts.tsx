@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, Star, SlidersHorizontal, Search, Loader2, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, bookableSports } from '@/app/lib/gameConfig';
 import { wallNowIso, wallNowMs } from '@/app/lib/wallClock';
 
 interface CourtRow {
@@ -13,6 +13,7 @@ interface CourtRow {
   is_active: boolean | null;
   price_per_hour: number | null;
   sport_type: string | null;
+  sport_types: string[] | null;
   surface: string | null;
   rating: number | null;
   review_count: number | null;
@@ -58,7 +59,7 @@ export default function FindCourts() {
       try {
         const { data: courtRows, error: courtError } = await supabase
           .from('courts')
-          .select('id, name, venue_id, images, is_active, price_per_hour, sport_type, surface, rating, review_count, venues!inner(is_public)')
+          .select('id, name, venue_id, images, is_active, price_per_hour, sport_type, sport_types, surface, rating, review_count, venues!inner(is_public)')
           .neq('is_active', false)
           .in('sport_type', ACTIVE_SPORTS)
           .eq('venues.is_public', true); // arena escondida (ex.: demonstração) fica de fora
@@ -78,25 +79,25 @@ export default function FindCourts() {
         const courts = courtRows.map(c => ({ ...c, venue: venueMap[c.venue_id] ?? null }));
         setAllCourts(courts);
 
-        // Fetch upcoming slots (next 14 days) to compute real min price per court
-        const today = wallNowIso().substring(0, 10);
-        const future = new Date(wallNowMs() + 14 * 86400000).toISOString().substring(0, 10);
-        const courtIds = courts.map(c => c.id);
-        const { data: slotRows } = await supabase
+        // The price lives in the open slots: cheapest one per court in the next 14
+        // days. One small query per court, because all slots together pass the 1000-row limit.
+        const now = wallNowIso();
+        const until = new Date(wallNowMs() + 14 * 86400000).toISOString().substring(0, 10);
+        const cheapest = await Promise.all(courts.map(c => supabase
           .from('slots')
-          .select('court_id, price_override')
-          .in('court_id', courtIds)
-          .gte('start_time', `${today}T00:00:00`)
-          .lte('start_time', `${future}T23:59:59`)
-          .eq('is_available', true);
-
+          .select('price_override')
+          .eq('court_id', c.id)
+          .eq('is_available', true)
+          .gte('start_time', now)
+          .lte('start_time', `${until}T23:59:59`)
+          .order('price_override', { ascending: true, nullsFirst: false })
+          .limit(1)));
         const minMap: Record<string, number> = {};
-        for (const s of slotRows ?? []) {
-          if (s.price_override == null) continue;
-          if (minMap[s.court_id] == null || s.price_override < minMap[s.court_id]) {
-            minMap[s.court_id] = s.price_override;
-          }
-        }
+        courts.forEach((c, i) => {
+          const slot = cheapest[i].data?.[0];
+          const price = slot && (slot.price_override ?? c.price_per_hour); // old slots have no price of their own
+          if (price) minMap[c.id] = price;
+        });
         setMinPriceByCourtId(minMap);
       } catch (err: any) {
         setFetchError(err.message ?? 'Erro desconhecido');
@@ -109,7 +110,7 @@ export default function FindCourts() {
 
   // Unique sport types from data
   const sportTypes = useMemo(() => {
-    const types = new Set(allCourts.map(c => c.sport_type).filter(Boolean) as string[]);
+    const types = new Set(allCourts.flatMap(bookableSports));
     return [...types].sort();
   }, [allCourts]);
 
@@ -128,18 +129,19 @@ export default function FindCourts() {
       }
 
       // Sport type
-      if (selectedSport && c.sport_type !== selectedSport) return false;
+      if (selectedSport && !bookableSports(c).includes(selectedSport)) return false;
 
       // Price range
-      if (min !== null && (c.price_per_hour ?? 0) < min) return false;
-      if (max !== null && (c.price_per_hour ?? Infinity) > max) return false;
+      const price = minPriceByCourtId[c.id];
+      if (min !== null && (price ?? 0) < min) return false;
+      if (max !== null && (price ?? Infinity) > max) return false;
 
       // Availability
       if (onlyAvailable && c.is_active === false) return false;
 
       return true;
     });
-  }, [allCourts, search, selectedSport, priceMin, priceMax, onlyAvailable]);
+  }, [allCourts, search, selectedSport, priceMin, priceMax, onlyAvailable, minPriceByCourtId]);
 
   const hasActiveFilters = selectedSport || priceMin || priceMax || onlyAvailable;
 
@@ -300,7 +302,7 @@ export default function FindCourts() {
               </div>
               {court.sport_type && (
                 <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-xs font-bold bg-black/50 text-white backdrop-blur-sm">
-                  {sportLabel(court.sport_type)}
+                  {bookableSports(court).map(sportLabel).join(' · ')}
                 </div>
               )}
             </div>
@@ -322,13 +324,13 @@ export default function FindCourts() {
                   {court.review_count ? <span className="text-xs text-gray-400">({court.review_count})</span> : null}
                 </div>
                 {(() => {
-                  const price = minPriceByCourtId[court.id] ?? court.price_per_hour;
+                  const price = minPriceByCourtId[court.id];
                   return price ? (
                     <div className="text-base font-bold text-violet-600">
                       a partir de R$ {price}<span className="text-xs font-normal text-gray-400">/h</span>
                     </div>
                   ) : (
-                    <div className="text-sm text-gray-400">Preço não definido</div>
+                    <div className="text-sm text-gray-400">Sem horários abertos</div>
                   );
                 })()}
               </div>

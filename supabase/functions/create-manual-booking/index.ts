@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { sportForGame } from '../_shared/checkout.ts';
 
 // Gestor creates a private booking, an open game or a block on one of the
 // venue's courts, for any duration. Pre-created 30-min slots inside the
@@ -88,9 +89,10 @@ serve(async (req) => {
 
     // ── Authorization: only the admin of the court's venue ──
     const { data: court } = await supabase
-      .from('courts').select('id, sport_type, venue_id, venues(admin_id)').eq('id', courtId).single();
+      .from('courts').select('id, sport_type, sport_types, venue_id, venues(admin_id)').eq('id', courtId).single();
     if (!court) throw new Error('Quadra não encontrada.');
     if ((court as any).venues?.admin_id !== user.id) return json({ error: 'Sem permissão para esta quadra.' }, 403);
+    const sport = sportForGame(court, body.courtSport);
 
     // ── Every slot overlapping the range must be free ──
     const { data: overlapping, error: overlapErr } = await supabase
@@ -163,11 +165,11 @@ serve(async (req) => {
           scheduled_end_at: endTime,
           is_open: false,
           status: 'confirmed_booking',
-          max_players: maxPlayersForSport(court.sport_type),
+          max_players: maxPlayersForSport(sport),
           current_players: 1,
           price_per_player: price,
           court_price: price,
-          sport_type: court.sport_type ?? 'football',
+          sport_type: sport,
           xp_distributed: false,
         })
         .select('id')
@@ -204,7 +206,7 @@ serve(async (req) => {
       max_players: maxPlayers,
       current_players: 0,
       price_per_player: pricePerPlayer ?? 0,
-      sport_type: court.sport_type ?? 'football',
+      sport_type: sport,
       xp_distributed: false,
     });
     if (gameErr) throw new Error(gameErr.message);

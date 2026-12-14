@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Search, Filter, CheckCircle, XCircle, Calendar, Clock, DollarSign } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
+import { fetchByIds, fetchPaged } from './pagedQueries';
 import { GESTOR_CAN_MARK_PAID } from '../features';
 import { GestorBookingDetail } from './GestorBookingDetail';
 
@@ -53,30 +54,27 @@ export function SimpleBookingsList({ venueId }: Props) {
       const courtMap: Record<string, string> = {};
       courtRows.forEach(c => { courtMap[c.id] = c.name; });
 
-      // 2. Slots for those courts
-      const { data: slotRows } = await supabase
-        .from('slots').select('id, court_id, start_time, end_time')
-        .in('court_id', courtRows.map(c => c.id));
-      if (!slotRows?.length) { setLoading(false); return; }
-      const slotMap: Record<string, typeof slotRows[0]> = {};
-      slotRows.forEach(s => { slotMap[s.id] = s; });
-
-      // 3. Bookings (flat — no joins)
-      const { data: bookingRows } = await supabase
+      // 2. Bookings with their slot, filtered by court in the database. A list of slot
+      // ids would be refused: a club easily has more than a thousand slots.
+      type Row = {
+        id: string; slot_id: string; created_by: string; total_price: number; payment_status: string; status: string; created_at: string;
+        slots: { court_id: string; start_time: string; end_time: string };
+      };
+      const bookingRows = await fetchPaged<Row>((from, to) => supabase
         .from('bookings')
-        .select('id, slot_id, created_by, total_price, payment_status, status, created_at')
-        .in('slot_id', slotRows.map(s => s.id))
-        .order('created_at', { ascending: false });
-      if (!bookingRows?.length) { setLoading(false); return; }
+        .select('id, slot_id, created_by, total_price, payment_status, status, created_at, slots!inner(court_id, start_time, end_time)')
+        .in('slots.court_id', courtRows.map(c => c.id))
+        .order('created_at', { ascending: false }).order('id').range(from, to));
+      if (!bookingRows.length) { setBookings([]); setLoading(false); return; }
 
-      // 4. Profiles
+      // 3. Profiles
       const userIds = [...new Set(bookingRows.map(b => b.created_by))];
-      const { data: profiles } = await supabase
-        .from('profiles').select('id, name, phone').in('id', userIds);
+      const profiles = await fetchByIds<{ id: string; name: string; phone: string }>(userIds, chunk => supabase
+        .from('profiles').select('id, name, phone').in('id', chunk));
       const profileMap: Record<string, { name: string; phone: string }> = {};
-      (profiles ?? []).forEach(p => { profileMap[p.id] = p; });
+      profiles.forEach(p => { profileMap[p.id] = p; });
 
-      // 5. Combine
+      // 4. Combine
       const combined: Booking[] = bookingRows.map(b => ({
         id: b.id,
         slot_id: b.slot_id,
@@ -85,9 +83,9 @@ export function SimpleBookingsList({ venueId }: Props) {
         payment_status: b.payment_status,
         status: b.status,
         created_at: b.created_at,
-        start_time: slotMap[b.slot_id]?.start_time ?? '',
-        end_time: slotMap[b.slot_id]?.end_time ?? '',
-        court_name: courtMap[slotMap[b.slot_id]?.court_id] ?? '—',
+        start_time: b.slots.start_time ?? '',
+        end_time: b.slots.end_time ?? '',
+        court_name: courtMap[b.slots.court_id] ?? '—',
         player_name: profileMap[b.created_by]?.name ?? '—',
         player_phone: profileMap[b.created_by]?.phone ?? '—',
       }));

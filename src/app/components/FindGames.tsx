@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, Users, Clock, Search, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
-import { ACTIVE_SPORTS } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, gameSport } from '@/app/lib/gameConfig';
 import { wallNowIso } from '@/app/lib/wallClock';
 import { GameTypeTag } from './GameTypePicker';
 
@@ -39,7 +39,7 @@ export default function FindGames() {
       const { data: allGameRows } = await supabase
         .from('games')
         // Só arenas visíveis ao público (a arena de demonstração fica escondida)
-        .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, status, game_type, courts!inner(venues!inner(is_public))')
+        .select('id, court_id, scheduled_at, current_players, max_players, price_per_player, status, game_type, sport_type, courts!inner(venues!inner(is_public))')
         .eq('courts.venues.is_public', true)
         .in('courts.sport_type', ACTIVE_SPORTS)
         .eq('is_open', true)
@@ -79,7 +79,7 @@ export default function FindGames() {
           id: g.id,
           courtName: court.name ?? '—',
           venueName: venue.name ?? '—',
-          sport: court.sport_type ?? '',
+          sport: gameSport(g.sport_type, court.sport_type),
           scheduledAt,
           date: scheduledAt ? new Date(scheduledAt).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }) : '—',
           time: scheduledAt ? scheduledAt.substring(11, 16) : '—',

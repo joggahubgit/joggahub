@@ -78,7 +78,7 @@ export default function PrivateGameReview() {
     try {
       await startCheckout(
         'create-slot-checkout-session',
-        { slotId: p.slotId, courtId: p.courtId, durationMins, maxPlayers: players, payMode: p.payMode, gameType: p.gameType },
+        { slotId: p.slotId, courtId: p.courtId, durationMins, maxPlayers: players, payMode: p.payMode, gameType: p.gameType, courtSport: p.courtSport },
         {
           mode: 'private_game',
           courtName: p.courtName,

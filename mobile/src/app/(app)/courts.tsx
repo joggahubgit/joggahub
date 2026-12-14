@@ -18,7 +18,7 @@ const sportLabel = (s: string | null) => (!s ? '—' : (SPORT_LABELS[s] ?? s.cha
 const FALLBACK = 'https://images.unsplash.com/photo-1624880357913-a8539238245b?w=400&q=80';
 
 function CourtCard({ court }: { court: CourtListItem }) {
-  const price = court.minSlotPrice ?? court.pricePerHour;
+  const price = court.minSlotPrice;
   const place = [court.venueAddress, court.venueCity].filter(Boolean).join(', ');
   return (
     <Pressable
@@ -30,9 +30,9 @@ function CourtCard({ court }: { court: CourtListItem }) {
         <View className={`absolute top-3 right-3 px-2.5 py-1 rounded-full ${court.isActive ? 'bg-green-500' : 'bg-red-500'}`}>
           <Text className="text-xs font-bold text-white">{court.isActive ? 'Disponível' : 'Indisponível'}</Text>
         </View>
-        {!!court.sport && (
+        {court.sports.length > 0 && (
           <View className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/50">
-            <Text className="text-xs font-bold text-white">{sportLabel(court.sport)}</Text>
+            <Text className="text-xs font-bold text-white">{court.sports.map(sportLabel).join(' · ')}</Text>
           </View>
         )}
       </View>
@@ -59,7 +59,7 @@ function CourtCard({ court }: { court: CourtListItem }) {
               <Text className="text-xs text-gray-400">/h</Text>
             </Text>
           ) : (
-            <Text className="text-sm text-gray-400">Preço não definido</Text>
+            <Text className="text-sm text-gray-400">Sem horários abertos</Text>
           )}
         </View>
       </View>
@@ -85,7 +85,7 @@ export default function FindCourts() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 
   const all = useMemo(() => q.data ?? [], [q.data]);
-  const sportTypes = useMemo(() => [...new Set(all.map(c => c.sport).filter(Boolean))].sort(), [all]);
+  const sportTypes = useMemo(() => [...new Set(all.flatMap(c => c.sports))].sort(), [all]);
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -93,9 +93,9 @@ export default function FindCourts() {
     const max = priceMax ? parseFloat(priceMax.replace(',', '.')) : null;
     return all.filter(c => {
       if (term && ![c.name, c.venueName, c.venueCity, c.venueAddress].filter(Boolean).join(' ').toLowerCase().includes(term)) return false;
-      if (selectedSport && c.sport !== selectedSport) return false;
-      if (min !== null && (c.pricePerHour ?? 0) < min) return false;
-      if (max !== null && (c.pricePerHour ?? Infinity) > max) return false;
+      if (selectedSport && !c.sports.includes(selectedSport)) return false;
+      if (min !== null && (c.minSlotPrice ?? 0) < min) return false;
+      if (max !== null && (c.minSlotPrice ?? Infinity) > max) return false;
       if (onlyAvailable && !c.isActive) return false;
       return true;
     });

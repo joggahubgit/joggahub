@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS } from '@/app/lib/gameConfig';
+import { gameSport, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS } from '@/app/lib/gameConfig';
 import MyClassesSection from './classes/MyClassesSection';
 import { wallMs, wallNowMs } from '@/app/lib/wallClock';
 import { formatBRL } from '@/app/lib/classSchedule';
@@ -195,8 +195,7 @@ export default function MyBookings() {
       const venue = court ? venueMap[court.venue_id] : null;
       const isPaid = g._role === 'organizer' ? true : (playerPaidMap[g.id] ?? false);
 
-      // Use court sport_type as authoritative (game.sport_type may default to 'football')
-      const sportType = court?.sport_type ?? g.sport_type ?? '';
+      const sportType = gameSport(g.sport_type, court?.sport_type);
 
       // Start with what the DB says — only override for pre-fix 'scheduled' rows
       let gameStatus: string = g.status ?? 'scheduled';

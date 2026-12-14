@@ -4,10 +4,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Star, Clock, Users, Share2, Heart, Phone, Mail, ChevronLeft, ChevronRight, GraduationCap, Loader2, Plus, Minus, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
-  ACTIVE_SPORTS, BOOKING_DURATIONS, BOOKING_DURATION_LABEL, getMinPlayersForSport, getMaxPlayersForSport, type BookingDuration, type GameType,
+  ACTIVE_SPORTS, BOOKING_DURATIONS, BOOKING_DURATION_LABEL, bookableSports, getMinPlayersForSport, getMaxPlayersForSport, type BookingDuration, type GameType,
 } from '@/app/lib/gameConfig';
 import { bookingPrice, openForWhole } from '@/app/lib/courtPricing';
 import GameTypePicker from './GameTypePicker';
+import SportPicker from './SportPicker';
 import { CLASSES_ENABLED } from '@/app/lib/features';
 import CourtClassesTab from './classes/CourtClassesTab';
 import { CourtDayUses } from './dayuse/dayUse';
@@ -103,7 +104,7 @@ const CourtDetails: React.FC = () => {
   });
 
   // All courts for this venue (for booking tab)
-  const [venueCourts, setVenueCourts] = useState<{ id: string; name: string; sport_type: string; price_per_hour: number }[]>([]);
+  const [venueCourts, setVenueCourts] = useState<{ id: string; name: string; sport_type: string; sport_types: string[] | null; price_per_hour: number }[]>([]);
 
   // Slots per court for the selected date
   const [slotsByCourt, setSlotsByCourt] = useState<Record<string, SlotItem[]>>({});
@@ -124,9 +125,24 @@ const CourtDetails: React.FC = () => {
   // Competitive or friendly: the player must pick, so it starts empty
   const [gameType, setGameType] = useState<GameType | null>(null);
 
+  // On a court with more than one sport the player must pick; starts empty
+  const [chosenSport, setChosenSport] = useState<string | null>(null);
+
+  const sportsOfCourt = (courtId: string) => bookableSports(venueCourts.find(c => c.id === courtId));
+
+  /** The player's pick, or the court's main sport while there is none. */
   function sportForCourt(courtId: string) {
-    return venueCourts.find(c => c.id === courtId)?.sport_type ?? '';
+    const sports = sportsOfCourt(courtId);
+    return sports.find(s => s === chosenSport) ?? sports[0] ?? '';
   }
+
+  const needsSport = (courtId: string) => {
+    const sports = sportsOfCourt(courtId);
+    return sports.length > 1 && !sports.includes(chosenSport ?? '');
+  };
+  /** What is still missing before the review, or null when ready. */
+  const missingChoice = (courtId: string) =>
+    needsSport(courtId) ? 'Escolha a modalidade' : !gameType ? 'Escolha o tipo' : null;
 
   function minPlayersForCourt(courtId: string) {
     return getMinPlayersForSport(sportForCourt(courtId));
@@ -175,7 +191,7 @@ const CourtDetails: React.FC = () => {
       if (courtData.venue_id) {
         const { data: allCourts } = await supabase
           .from('courts')
-          .select('id, name, sport_type, price_per_hour')
+          .select('id, name, sport_type, sport_types, price_per_hour')
           .eq('venue_id', courtData.venue_id)
           .neq('is_active', false)
           .in('sport_type', ACTIVE_SPORTS)
@@ -368,7 +384,7 @@ const CourtDetails: React.FC = () => {
   }
 
   function handleCreateOpenGame() {
-    if (!selectedOpenSlot || !gameType) return;
+    if (!selectedOpenSlot || missingChoice(selectedOpenSlot.courtId)) return;
     const courtSport = sportForCourt(selectedOpenSlot.courtId);
     const openMinPlayers = getMinPlayersForSport(courtSport);
     const pricePerPlayer = selectedOpenSlot.price / openMinPlayers;
@@ -520,9 +536,9 @@ const CourtDetails: React.FC = () => {
                   </div>
                 )}
                 {venue?.opening_hours && (
-                  <div className="flex items-center gap-3 text-gray-700">
+                  <div className="flex items-start gap-3 text-gray-700">
                     <Clock className="w-5 h-5 text-violet-600 flex-shrink-0" />
-                    <span className="text-sm">{venue.opening_hours}</span>
+                    <span className="text-sm whitespace-pre-line">{venue.opening_hours}</span>
                   </div>
                 )}
               </div>
@@ -611,7 +627,7 @@ const CourtDetails: React.FC = () => {
 
                 if (slots.length === 0) return null;
 
-                const sportLbl = c.sport_type ? sportLabel(c.sport_type) : '';
+                const sportLbl = bookableSports(c).map(sportLabel).join(' · ');
 
                 return (
                   <div key={c.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
@@ -692,6 +708,7 @@ const CourtDetails: React.FC = () => {
                   </div>
                 </div>
 
+                <SportPicker sports={sportsOfCourt(selectedSlot.courtId)} value={chosenSport} onChange={setChosenSport} />
                 <GameTypePicker value={gameType} onChange={setGameType} />
 
                 {/* Payment mode */}
@@ -748,7 +765,7 @@ const CourtDetails: React.FC = () => {
                     Cancelar
                   </button>
                   <button
-                    disabled={!gameType}
+                    disabled={!!missingChoice(selectedSlot.courtId)}
                     onClick={() => navigate('/private-game-review', {
                       state: {
                         slotId: selectedSlot.slotId,
@@ -771,7 +788,7 @@ const CourtDetails: React.FC = () => {
                     })}
                     className="flex-1 bg-violet-600 text-white py-3 rounded-xl font-bold text-base hover:bg-violet-700 transition-colors disabled:bg-gray-200 disabled:text-gray-500"
                   >
-                    {gameType ? 'Ver revisão →' : 'Escolha o tipo'}
+                    {missingChoice(selectedSlot.courtId) ?? 'Ver revisão →'}
                   </button>
                 </div>
               </div>
@@ -829,7 +846,7 @@ const CourtDetails: React.FC = () => {
                     <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
                       <div>
                         <h3 className="font-bold text-gray-900">{c.name}</h3>
-                        {c.sport_type && <span className="text-xs text-gray-500">{sportLabel(c.sport_type)}</span>}
+                        <span className="text-xs text-gray-500">{bookableSports(c).map(sportLabel).join(' · ')}</span>
                       </div>
                     </div>
                     <div className="p-4">
@@ -919,6 +936,7 @@ const CourtDetails: React.FC = () => {
                 </div>
 
                 <div className="p-5 space-y-5">
+                  <SportPicker sports={sportsOfCourt(selectedOpenSlot.courtId)} value={chosenSport} onChange={setChosenSport} />
                   <GameTypePicker value={gameType} onChange={setGameType} />
 
                   {/* Summary */}
@@ -956,10 +974,10 @@ const CourtDetails: React.FC = () => {
                     </button>
                     <button
                       onClick={handleCreateOpenGame}
-                      disabled={!gameType}
+                      disabled={!!missingChoice(selectedOpenSlot.courtId)}
                       className="flex-1 bg-gray-900 text-white py-3 rounded-xl font-bold text-sm hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:bg-gray-200 disabled:text-gray-500"
                     >
-                      {gameType ? 'Revisar partida' : 'Escolha o tipo'}
+                      {missingChoice(selectedOpenSlot.courtId) ?? 'Revisar partida'}
                     </button>
                   </div>
                 </div>

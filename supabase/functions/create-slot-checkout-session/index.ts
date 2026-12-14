@@ -9,7 +9,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   METADATA_VERSION, UserError, assertReturnUrl, checkoutExpiresAt, corsHeaders, durationOrNull, gameTypeOf, json,
-  playerRule, priceBooking, round2, serviceFeeFor, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
+  playerRule, priceBooking, round2, serviceFeeFor, sportForGame, wallAddMinutes, wallLabel, wallMs, wallNowMs, wallStart, withSessionId,
 } from '../_shared/checkout.ts';
 import { customerFor, scheduledCheckoutParams, shouldSchedule } from '../_shared/scheduled.ts';
 
@@ -43,7 +43,7 @@ serve(async (req) => {
     const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
 
     const { data: court } = await db.from('courts')
-      .select('id, name, sport_type, price_per_hour, venues(name, is_public)')
+      .select('id, name, sport_type, sport_types, price_per_hour, venues(name, is_public)')
       .eq('id', body.courtId).maybeSingle();
     if (!court) throw new UserError('Quadra não encontrada');
     // Arena escondida (demonstração ou ainda não operando): não aceita pagamento
@@ -79,7 +79,8 @@ serve(async (req) => {
     if (taken?.length) throw new UserError('Parte deste horário já foi reservada. Escolha outro horário.');
 
     const { courtPrice, pricePerHour } = await priceBooking(db, court, slot, durationMins);
-    const rule = playerRule(court.sport_type);
+    const sport = sportForGame(court, body.courtSport);
+    const rule = playerRule(sport);
     const requested = Number(body.maxPlayers);
     const maxPlayers = payMode === 'split'
       ? rule.max
@@ -102,7 +103,7 @@ serve(async (req) => {
       durationMins: String(durationMins),
       payMode,
       gameType: gameTypeOf(body.gameType),
-      sport: court.sport_type,
+      sport,
       maxPlayers: String(maxPlayers),
       pricePerHour: String(pricePerHour),
       courtPrice: String(courtPrice),

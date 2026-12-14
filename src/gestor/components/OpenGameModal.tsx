@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { X, Users, MapPin, Clock, DollarSign, CheckCircle, AlertCircle, Loader2, ChevronLeft, Trophy, XCircle, ShieldCheck, Hourglass } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
-import { getMinPlayersForSport } from '@/app/lib/gameConfig';
+import { gameSport, getMinPlayersForSport } from '@/app/lib/gameConfig';
 import { AuthorizeLateCancel, inLateCancelWindow } from './AuthorizeLateCancel';
 import { formatBRL } from '@/app/lib/classSchedule';
 
@@ -85,8 +85,8 @@ export function OpenGameModal({ gameId, slotId, courtName, onClose, onRefresh }:
       let courtSportType = '';
       const { data: court } = await supabase.from('courts').select('sport_type, venue_id').eq('id', g.court_id).single();
       if (court) {
-        courtSportType = court.sport_type ?? '';
-        setSport(SPORT_LABELS[court.sport_type] ?? court.sport_type ?? '');
+        courtSportType = gameSport(g.sport_type, court.sport_type);
+        setSport(SPORT_LABELS[courtSportType] ?? courtSportType);
         if (court.venue_id) {
           const { data: venue } = await supabase.from('venues').select('name').eq('id', court.venue_id).single();
           if (venue) setVenueName(venue.name);
