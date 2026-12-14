@@ -282,12 +282,14 @@ export default function DayUsePage() {
           )
         )}
 
-        {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-4 text-sm">{error}</div>}
+        {error && !showBar && <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-4 text-sm">{error}</div>}
       </div>
 
       {showBar && (
         // Fica logo acima do menu de baixo
         <div className="fixed bottom-[69px] left-0 right-0 max-w-md mx-auto z-40 bg-white border-t border-gray-200 px-6 py-4 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+          {/* Junto do botão: no fim da página ficaria escondido atrás desta barra */}
+          {error && <p role="alert" className="mb-3 bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-sm">{error}</p>}
           {left <= 0 ? (
             <p className="text-center text-sm font-semibold text-gray-500 py-2">Day use completo</p>
           ) : !open ? (

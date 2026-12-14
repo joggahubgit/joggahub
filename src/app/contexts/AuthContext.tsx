@@ -109,7 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
-    const { error } = await supabase.auth.signOut()
+    // 'local': sair aqui não derruba a mesma conta em outras telas ou aparelhos
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
     if (error) throw error
   }
 

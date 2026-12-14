@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Mail, Loader2, CheckCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { clearLoginExpired, loginExpired } from '@/lib/sessionGuard';
 
 export default function Auth() {
   const navigate = useNavigate();
@@ -11,6 +12,8 @@ export default function Auth() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [expired] = useState(loginExpired);
+  useEffect(clearLoginExpired, []);
   const [formData, setFormData] = useState({ name: '', email: '', password: '' });
   const [pendingConfirmation, setPendingConfirmation] = useState(false);
   const [resent, setResent] = useState(false);
@@ -191,6 +194,12 @@ export default function Auth() {
           <h1 className="text-2xl font-bold text-gray-900">Bem-vindo ao JoggaHub</h1>
           <p className="text-gray-600 mt-2">Entre ou crie sua conta</p>
         </div>
+
+        {expired && (
+          <p role="alert" className="mb-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 text-sm">
+            Seu login expirou. Entre de novo para continuar.
+          </p>
+        )}
 
         {!showEmailForm ? (
           <div className="space-y-4">

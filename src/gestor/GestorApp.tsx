@@ -69,7 +69,8 @@ export default function GestorApp() {
   }
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    // 'local': sair aqui não derruba a mesma conta em outras telas ou aparelhos
+    await supabase.auth.signOut({ scope: 'local' });
   }
 
   if (loading) {

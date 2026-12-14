@@ -113,7 +113,7 @@ function AdminShell({ email }: { email: string }) {
         <ShieldAlert className="w-12 h-12 text-gray-300" />
         <p className="font-semibold text-gray-700">Esta conta não tem acesso à administração.</p>
         <p className="text-sm text-gray-400">{email}</p>
-        <button onClick={() => supabase.auth.signOut()} className="text-gray-900 font-semibold flex items-center gap-1.5"><LogOut className="w-4 h-4" />Sair e entrar com outra conta</button>
+        <button onClick={() => supabase.auth.signOut({ scope: 'local' })} className="text-gray-900 font-semibold flex items-center gap-1.5"><LogOut className="w-4 h-4" />Sair e entrar com outra conta</button>
       </div>
     );
   }
@@ -129,7 +129,7 @@ function AdminShell({ email }: { email: string }) {
             <p className="font-bold leading-tight">JoggaHub</p>
           </div>
           <span className="hidden sm:block text-xs text-gray-400">{email}</span>
-          <button onClick={() => supabase.auth.signOut()} className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white"><LogOut className="w-4 h-4" />Sair</button>
+          <button onClick={() => supabase.auth.signOut({ scope: 'local' })} className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white"><LogOut className="w-4 h-4" />Sair</button>
         </div>
       </header>
       <div className="flex">
