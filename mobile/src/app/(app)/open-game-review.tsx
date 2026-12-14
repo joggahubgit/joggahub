@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CheckCircle, ChevronDown, ChevronUp, Clock, MapPin, ShieldCheck, Users, X } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportStrip } from '@/components/SportTag';
 import { GameTypeTag } from '@/components/GameType';
 import { calcFees, startCheckout } from '@/features/payments/checkout';
 import { ScheduledHoldNotice } from '@/features/payments/scheduled';
@@ -26,11 +27,6 @@ type Params = {
   gameType: string;
 };
 
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal', tennis: 'Tênis', padel: 'Padel',
-  basketball: 'Basquete', volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
-const sportLabel = (s: string) => SPORT_LABELS[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 const formatDate = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -63,7 +59,7 @@ export default function OpenGameReview() {
       await startCheckout(
         'create-checkout-session',
         { mode: 'organizer', slotId: p.slotId, durationMins, maxPlayers, gameType: p.gameType, courtSport: p.courtSport, captureManual: true },
-        { mode: 'organizer', courtName: p.courtName, venueName: p.venueName, date: p.date, time: p.time, endTime: p.endTime },
+        { mode: 'organizer', courtName: p.courtName, venueName: p.venueName, date: p.date, time: p.time, endTime: p.endTime, courtSport: p.courtSport, gameType: p.gameType },
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro ao iniciar pagamento.');
@@ -87,14 +83,14 @@ export default function OpenGameReview() {
       <ScrollView className="flex-1" contentContainerClassName="px-5 py-5 gap-4">
         {/* Match summary card */}
         <View className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <SportStrip sport={p.courtSport} large />
           <View className="p-5 flex-row items-start justify-between gap-4">
             <View className="flex-1">
-              <Text className="text-lg font-bold text-gray-900 capitalize">{formatDate(p.date)}</Text>
+              <Text className="text-lg font-bold text-gray-900">{formatDate(p.date).replace(/^./, c => c.toUpperCase())}</Text>
               <Text className="text-lg font-bold text-gray-900">
                 {p.time} – {p.endTime}
               </Text>
               <View className="mt-2 gap-1">
-                <Text className="text-sm text-gray-500">{sportLabel(p.courtSport)}</Text>
                 <Text className="text-sm text-gray-500">{p.courtName}</Text>
                 <View className="flex-row items-center gap-1">
                   <MapPin size={14} color={palette.gray['500']} />

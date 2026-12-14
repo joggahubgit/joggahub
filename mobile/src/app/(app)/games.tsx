@@ -6,33 +6,29 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Search, Users } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportStrip } from '@/components/SportTag';
 import { GameTypeTag } from '@/components/GameType';
 import { VioletHeader } from '@/components/ui/PageHeader';
 import { fetchOpenGames, type OpenGame } from '@/features/games/api';
-import { wallDate, wallTime } from '@/lib/shared';
+import { formatBRL, sportLabel, wallDate, wallTime } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
-
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal',
-  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete',
-  volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
 
 function GameRow({ game }: { game: OpenGame }) {
   const spotsLeft = game.maxPlayers - game.currentPlayers;
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/game/[id]', params: { id: game.id } })}
-      className="bg-white rounded-2xl border border-gray-200 p-5"
+      className="bg-white rounded-2xl border border-gray-200 overflow-hidden"
     >
+      <SportStrip sport={game.sport} right={<GameTypeTag gameType={game.gameType} />} />
+      <View className="p-4">
       <View className="flex-row items-start justify-between mb-3">
         <View className="flex-1">
-          <Text className="text-xs text-violet-600 font-semibold uppercase tracking-wide mb-0.5">{SPORT_LABELS[game.sport] ?? game.sport}</Text>
           <Text className="font-bold text-gray-900 text-base">{game.venueName || '—'}</Text>
           <Text className="text-sm text-gray-500">{game.courtName}</Text>
         </View>
         <View className="items-end">
-          <Text className="text-xl font-bold text-violet-600">R$ {game.pricePerPlayer}</Text>
+          <Text className="text-xl font-bold text-violet-600">{formatBRL(Number(game.pricePerPlayer) || 0)}</Text>
           <Text className="text-xs text-gray-400">por pessoa</Text>
         </View>
       </View>
@@ -42,7 +38,6 @@ function GameRow({ game }: { game: OpenGame }) {
         <Text className="text-sm text-gray-600">
           {wallDate(game.scheduledAt, { weekday: 'short', day: 'numeric', month: 'short' })} · {wallTime(game.scheduledAt)}
         </Text>
-        <GameTypeTag gameType={game.gameType} />
       </View>
 
       <View className="flex-row items-center justify-between">
@@ -71,6 +66,7 @@ function GameRow({ game }: { game: OpenGame }) {
           <View key={i} className={`flex-1 h-1.5 rounded-full ${i < game.currentPlayers ? 'bg-violet-600' : 'bg-gray-200'}`} />
         ))}
       </View>
+      </View>
     </Pressable>
   );
 }
@@ -82,7 +78,7 @@ export default function FindGames() {
     const term = search.trim().toLowerCase();
     if (!term) return q.data ?? [];
     return (q.data ?? []).filter(g =>
-      [g.venueName, g.courtName, SPORT_LABELS[g.sport] ?? g.sport, g.venueAddress].join(' ').toLowerCase().includes(term),
+      [g.venueName, g.courtName, sportLabel(g.sport), g.venueAddress].join(' ').toLowerCase().includes(term),
     );
   }, [q.data, search]);
 

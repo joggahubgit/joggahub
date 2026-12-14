@@ -6,9 +6,11 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { gameSport, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS } from '@/app/lib/gameConfig';
+import { courtSports, gameSport, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS } from '@/app/lib/gameConfig';
+import { GameTypeTag } from './GameTypePicker';
+import { DateTile, SportStrip } from './SportTag';
 import MyClassesSection from './classes/MyClassesSection';
-import { wallMs, wallNowMs } from '@/app/lib/wallClock';
+import { wallDate, wallMs, wallNowMs } from '@/app/lib/wallClock';
 import { formatBRL } from '@/app/lib/classSchedule';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -29,6 +31,8 @@ interface Item {
   status: string;       // slot: 'confirmed'|'cancelled' / game: lifecycle status
   currentPlayers?: number;
   maxPlayers?: number;
+  sport: string;        // modalidade escolhida ('' = reserva antiga em quadra com várias)
+  gameType?: string;
   withinCancelCutoff?: boolean; // true = within 12h of start, player cannot self-cancel
 }
 
@@ -113,7 +117,7 @@ export default function MyBookings() {
       .from('slots').select('id, start_time, end_time, court_id').in('id', slotIds);
     const courtIds = [...new Set((slots ?? []).map(s => s.court_id).filter(Boolean))];
     const { data: courts } = await supabase
-      .from('courts').select('id, name, venue_id').in('id', courtIds);
+      .from('courts').select('id, name, venue_id, sport_type, sport_types').in('id', courtIds);
     const venueIds = [...new Set((courts ?? []).map(c => c.venue_id).filter(Boolean))];
     const { data: venues } = await supabase
       .from('venues').select('id, name').in('id', venueIds);
@@ -135,6 +139,7 @@ export default function MyBookings() {
           type: 'slot' as BookingType,
           courtName: court?.name ?? 'Quadra',
           venueName: venue?.name ?? '',
+          sport: courtSports(court).length === 1 ? court!.sport_type : '',
           startTime: slot.start_time,
           createdAt: b.created_at ?? slot.start_time,
           endTime: slot.end_time ?? null,
@@ -149,7 +154,7 @@ export default function MyBookings() {
   // ── Open games (organizer + player) ──────────────────────────────────────
 
   async function fetchGameItems(userId: string): Promise<Item[]> {
-    const gameFields = 'id, court_id, slot_id, scheduled_at, scheduled_end_at, price_per_player, court_price, max_players, current_players, is_open, status, sport_type, booking_id, created_at';
+    const gameFields = 'id, court_id, slot_id, scheduled_at, scheduled_end_at, price_per_player, court_price, max_players, current_players, is_open, status, sport_type, game_type, booking_id, created_at';
 
     const [{ data: asOrganizer }, { data: asPlayerRows }] = await Promise.all([
       supabase.from('games').select(gameFields).eq('organizer_id', userId),
@@ -222,9 +227,11 @@ export default function MyBookings() {
         type: (g._role === 'organizer' ? 'game_organizer' : 'game_player') as BookingType,
         courtName: court?.name ?? 'Quadra',
         venueName: venue?.name ?? '',
+        sport: sportType,
+        gameType: g.game_type,
         startTime: g.scheduled_at,
         createdAt: g.created_at ?? g.scheduled_at,
-        endTime: null,
+        endTime: g.scheduled_end_at ?? null,
         price: (g._role === 'organizer' && !g.is_open && !(g.price_per_player > 0))
           ? (g.court_price ?? 0)
           : (g.price_per_player ?? 0),
@@ -322,7 +329,7 @@ export default function MyBookings() {
   }
 
   function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' });
+    return wallDate(iso, { weekday: 'short', day: 'numeric', month: 'short' });
   }
   function formatTime(iso: string) {
     return iso.substring(11, 16);
@@ -391,7 +398,6 @@ export default function MyBookings() {
 
   function ItemCard({ item }: { item: Item }) {
     const dimmed = item.status === 'cancelled' || item.status === 'closed';
-    const topColor = dimmed ? 'bg-gray-300' : item.type === 'slot' ? 'bg-violet-600' : item.type === 'game_organizer' ? 'bg-orange-500' : 'bg-blue-500';
     const clickable = item.type !== 'slot';
     const isHighlighted = highlightId === item.id;
 
@@ -401,41 +407,37 @@ export default function MyBookings() {
         className={`bg-white rounded-2xl border overflow-hidden transition-all duration-300 ${dimmed ? 'border-gray-100 opacity-60' : isHighlighted ? 'border-violet-400 ring-2 ring-violet-300 shadow-lg' : 'border-gray-200'} ${clickable ? 'cursor-pointer active:scale-[0.99] transition-transform' : ''}`}
         onClick={clickable ? () => navigate(`/open-game/${item.id}`) : undefined}
       >
-        <div className={`h-1 w-full ${topColor}`} />
+        <SportStrip sport={item.sport} right={<StatusChip item={item} />} />
         <div className="p-4 space-y-3">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex gap-3">
+            <DateTile iso={item.startTime} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                <p className="font-bold text-gray-900 truncate">{item.courtName}</p>
-                <TypeBadge item={item} />
-              </div>
+              <p className="font-bold text-gray-900 truncate">{item.venueName || item.courtName}</p>
               {item.venueName && (
                 <p className="text-sm text-gray-500 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 flex-shrink-0" />{item.venueName}
+                  <MapPin className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">{item.courtName}</span>
                 </p>
               )}
-            </div>
-            <StatusChip item={item} />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
-            <div className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-violet-500 flex-shrink-0" />
-              <span className="capitalize">{formatDate(item.startTime)}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-violet-500 flex-shrink-0" />
-              <span>{formatTime(item.startTime)}{item.endTime ? ` – ${formatTime(item.endTime)}` : ''}</span>
-            </div>
-            {item.maxPlayers && (
-              <div className="flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-violet-500 flex-shrink-0" />
-                <span>{item.currentPlayers}/{item.maxPlayers} jogadores</span>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                  {formatTime(item.startTime)}{item.endTime ? ` – ${formatTime(item.endTime)}` : ''}
+                </span>
+                {item.maxPlayers && (
+                  <span className="flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                    {item.currentPlayers}/{item.maxPlayers} jogadores
+                  </span>
+                )}
               </div>
-            )}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <TypeBadge item={item} />
+                {item.gameType && <GameTypeTag gameType={item.gameType} />}
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center justify-between pt-1 border-t border-gray-100">
+          <div className="flex items-center justify-between pt-3 border-t border-gray-100">
             <span className="text-sm font-bold text-violet-600">{formatBRL(item.price)}</span>
             {canCancel(item) ? (
               <button

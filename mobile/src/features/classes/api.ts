@@ -14,6 +14,7 @@ export interface ClassCard {
   title: string;
   coach_name: string;
   level: string;
+  sport_type: string;
   capacity: number;
   enrolled_count: number;
   price: number;
@@ -34,7 +35,7 @@ export interface ClassSession { id: string; starts_at: string; ends_at: string }
 export interface MyEnrollment { id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number; payment_held: boolean }
 
 const CARD_FIELDS =
-  'id, title, coach_name, level, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues(name, city), courts(name)';
+  'id, title, coach_name, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues(name, city), courts(name)';
 
 import { ACTIVE_SPORTS } from '@/lib/shared';
 export { CLASS_LEAVE_HOURS as LEAVE_REFUND_HOURS } from '@/lib/shared';
@@ -82,7 +83,7 @@ export async function fetchMyActiveClassIds(userId: string): Promise<Set<string>
 export async function fetchClassPage(id: string, userId: string) {
   const [{ data: c, error }, { data: s }, { data: e }] = await Promise.all([
     supabase.from('classes')
-      .select('id, title, coach_name, description, level, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, venues(name, city, address), courts(name)')
+      .select('id, title, coach_name, description, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, venues(name, city, address), courts(name)')
       .eq('id', id).maybeSingle(),
     supabase.from('class_sessions').select('id, starts_at, ends_at').eq('class_id', id).order('starts_at'),
     supabase.from('class_enrollments').select('id, status, refunded, amount_paid, service_fee, payment_held')
@@ -99,6 +100,7 @@ export async function fetchClassPage(id: string, userId: string) {
 // ── Próxima aula de cada curso (Home) ───────────────────────────────────────
 
 export interface UpcomingClass {
+  sport: string;
   classId: string; title: string; coach: string; venueName: string; courtName: string;
   startsAt: string; endsAt: string; lessonNumber: number; lessonCount: number;
 }
@@ -106,7 +108,7 @@ export interface UpcomingClass {
 export async function fetchUpcomingClasses(userId: string): Promise<UpcomingClass[]> {
   if (!CLASSES_ENABLED) return [];
   const { data: enr } = await supabase.from('class_enrollments')
-    .select('class_id, classes(id, title, coach_name, status, venues(name), courts(name))')
+    .select('class_id, classes(id, sport_type, title, coach_name, status, venues(name), courts(name))')
     .eq('player_id', userId).eq('status', 'active');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const active = (enr ?? []).map((e: any) => e.classes).filter((c: any) => c?.status === 'active');
@@ -125,7 +127,7 @@ export async function fetchUpcomingClasses(userId: string): Promise<UpcomingClas
       classId: c.id, title: c.title, coach: c.coach_name,
       venueName: c.venues?.name ?? '', courtName: c.courts?.name ?? '',
       startsAt: list[idx].starts_at, endsAt: list[idx].ends_at,
-      lessonNumber: idx + 1, lessonCount: list.length,
+      lessonNumber: idx + 1, lessonCount: list.length, sport: c.sport_type ?? '',
     });
   }
   return out;
@@ -135,13 +137,13 @@ export async function fetchUpcomingClasses(userId: string): Promise<UpcomingClas
 
 export interface MyClassRow {
   id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number;
-  classes: { id: string; title: string; lesson_count: number; start_date: string; end_date: string; status: string; venues: { name: string } | null } | null;
+  classes: { id: string; sport_type: string; title: string; lesson_count: number; start_date: string; end_date: string; status: string; venues: { name: string } | null } | null;
 }
 
 export async function fetchMyClasses(userId: string): Promise<MyClassRow[]> {
   if (!CLASSES_ENABLED) return [];
   const { data } = await supabase.from('class_enrollments')
-    .select('id, status, refunded, amount_paid, service_fee, classes(id, title, lesson_count, start_date, end_date, status, venues(name))')
+    .select('id, status, refunded, amount_paid, service_fee, classes(id, sport_type, title, lesson_count, start_date, end_date, status, venues(name))')
     .eq('player_id', userId).order('created_at', { ascending: false });
   return ((data as unknown as MyClassRow[]) ?? []).filter(r => r.classes);
 }

@@ -6,6 +6,11 @@ import { notify, notifyGamePlayers } from '@/app/lib/notify';
 import { hasTeams, getMinPlayersForSport, getMaxPlayersForSport } from '@/app/lib/gameConfig';
 import { sendEmail, bookingConfirmedEmail } from '@/app/lib/emailTemplates';
 import { formatBRL, wallDateTimeLabel } from '@/app/lib/classSchedule';
+import { fetchGameSummary, type GameSummary } from '@/app/lib/gameSummary';
+import { sportLabel } from '@/app/lib/gameConfig';
+import { wallDate, wallTime } from '@/app/lib/wallClock';
+import { DateTile, SportStrip } from './SportTag';
+import { GameTypeTag } from './GameTypePicker';
 
 async function sendBookingConfirmedEmail(bodyText: string, details: Parameters<typeof bookingConfirmedEmail>[1]) {
   const { data: { user } } = await supabase.auth.getUser();
@@ -56,6 +61,15 @@ export default function PaymentSuccess() {
   const [scheduled, setScheduled] = useState<{ holdAt: string; amount: number } | null>(null);
 
   const [privateGameId, setPrivateGameId] = useState('');
+  // O que ficou gravado (modalidade, dia, quadra): só para mostrar na confirmação
+  const [summary, setSummary] = useState<GameSummary | null>(null);
+  const shownGameId = privateGameId || createdGameId || gameId;
+  useEffect(() => {
+    if (!done || !shownGameId) return;
+    let cancelled = false;
+    fetchGameSummary(shownGameId).then(g => { if (!cancelled) setSummary(g); });
+    return () => { cancelled = true; };
+  }, [done, shownGameId]);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -99,7 +113,14 @@ export default function PaymentSuccess() {
             const body = data.scheduled
               ? `${base} Nada foi cobrado agora: seu cartão ficou salvo e em ${wallDateTimeLabel(data.scheduled.holdAt)} reservamos ${formatBRL(Number(data.scheduled.amount))} no cartão. Se o banco recusar, avisamos e você tem 24h para pagar.`
               : base;
-            sendBookingConfirmedEmail(body, { courtName, venueName, date, time, endTime, price });
+            // A modalidade vem do que foi gravado; sem ela o email sai do mesmo jeito
+            const saved = id ? await fetchGameSummary(id) : null;
+            sendBookingConfirmedEmail(body, {
+              sport: sportLabel(saved?.sport || courtSport),
+              courtName: courtName || saved?.courtName, venueName: venueName || saved?.venueName,
+              date: date || (saved ? wallDate(saved.startsAt) : ''), time: time || (saved ? wallTime(saved.startsAt) : ''),
+              endTime: endTime || (saved?.endsAt ? wallTime(saved.endsAt) : ''), price,
+            });
           }
           setDone(true);
           return 'handled';
@@ -551,17 +572,21 @@ export default function PaymentSuccess() {
           </div>
 
           {(courtName || venueName || time || date) && (
-            <div className="bg-gray-50 rounded-2xl p-4 text-left border border-gray-100 space-y-2 text-sm">
-              {courtName && <p className="font-semibold text-gray-900">{courtName}</p>}
-              {venueName && <p className="text-gray-500">{venueName}</p>}
-              {date && <p className="text-gray-600 capitalize">{date}</p>}
+            <div className="bg-gray-50 rounded-2xl text-left border border-gray-100 overflow-hidden">
+              {(summary?.sport || courtSport) && <SportStrip sport={summary?.sport || courtSport} large />}
+              <div className="p-4 space-y-2 text-sm">
+              {venueName && <p className="font-semibold text-gray-900">{venueName}</p>}
+              {courtName && <p className="text-gray-500">{courtName}</p>}
+              {date && <p className="text-gray-600 first-letter:uppercase">{/^\d{4}-\d{2}-\d{2}/.test(date) ? wallDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) : date}</p>}
               {time && <p className="text-gray-600">{time}{endTime ? ` – ${endTime}` : ''}</p>}
+              {summary?.gameType && <GameTypeTag gameType={summary.gameType} />}
               <p className="text-gray-500 pt-1 border-t border-gray-200">{maxPlayers} jogadores · {payMode === 'split' ? 'Divisão' : 'Você pagou tudo'}</p>
               {price && !scheduled && (
                 <p className="font-bold text-violet-600">
                   {formatBRL(parseFloat(price))} pago
                 </p>
               )}
+              </div>
             </div>
           )}
 
@@ -629,6 +654,22 @@ export default function PaymentSuccess() {
             ? `${playerName} foi adicionado à partida com sucesso.`
             : 'Você está inscrito na partida. Boa sorte!'}
         </p>
+        {summary && (
+          <div className="bg-gray-50 rounded-2xl text-left border border-gray-100 overflow-hidden mb-6">
+            <SportStrip sport={summary.sport} large />
+            <div className="p-4 flex gap-3">
+              <DateTile iso={summary.startsAt} />
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-gray-900 truncate">{summary.venueName || summary.courtName}</p>
+                {summary.venueName && <p className="text-sm text-gray-500 truncate">{summary.courtName}</p>}
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">
+                  <span>{wallTime(summary.startsAt)}{summary.endsAt ? ` – ${wallTime(summary.endsAt)}` : ''}</span>
+                  <GameTypeTag gameType={summary.gameType} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
           {scheduled && (
             <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 text-left text-sm text-sky-900 mb-4">
               <b>Nada foi cobrado agora.</b> Seu cartão ficou salvo: em <b>{wallDateTimeLabel(scheduled.holdAt)}</b> reservamos {formatBRL(scheduled.amount)} no cartão. Se o banco recusar, avisamos e você tem 24h para pagar.

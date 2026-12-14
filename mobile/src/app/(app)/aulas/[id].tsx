@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, CalendarDays, CheckCircle, GraduationCap, Info, MapPin, Users } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportStrip, SportTag } from '@/components/SportTag';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   LEAVE_REFUND_HOURS, fetchClassPage, leaveClass, startClassCheckout, wallMs, wallNowMs,
@@ -141,7 +142,9 @@ export default function ClassDetailScreen() {
             </View>
           )}
 
-          <View className="bg-white rounded-2xl border border-gray-200 p-5 gap-3">
+          <View className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            <SportStrip sport={cls.sport_type} large />
+            <View className="p-5 gap-3">
             <View className="flex-row items-start gap-3">
               <MapPin size={20} color={palette.gray['400']} />
               <View className="flex-1">
@@ -167,6 +170,7 @@ export default function ClassDetailScreen() {
             {!!cls.description && (
               <Text className="pt-2 border-t border-gray-100 text-sm text-gray-600">{cls.description}</Text>
             )}
+            </View>
           </View>
 
           <View className="bg-white rounded-2xl border border-gray-200 p-5">
@@ -223,7 +227,8 @@ export default function ClassDetailScreen() {
               <Text className="text-center text-sm font-semibold text-gray-500 py-2">Inscrições encerradas</Text>
             ) : (
               <>
-                <View className="flex-row items-baseline justify-between mb-2">
+                <SportTag sport={cls.sport_type} />
+                <View className="flex-row items-baseline justify-between mt-1 mb-2">
                   <Text className="text-sm text-gray-500">Curso {formatBRL(Number(cls.price))} + taxa {formatBRL(fee)}</Text>
                   <Text className="text-lg font-bold text-gray-900">{formatBRL(total)}</Text>
                 </View>

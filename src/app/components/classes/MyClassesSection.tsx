@@ -6,6 +6,7 @@ import { GraduationCap, ChevronRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '../../lib/features';
 import { formatBRL } from '../../lib/classSchedule';
+import { SportTag } from '../SportTag';
 
 interface Row {
   id: string;
@@ -14,7 +15,7 @@ interface Row {
   amount_paid: number;
   service_fee: number;
   classes: {
-    id: string; kind?: string; title: string; coach_name: string; lesson_count: number;
+    id: string; kind?: string; sport_type: string; title: string; coach_name: string; lesson_count: number;
     start_date: string; end_date: string; status: string;
     venues: { name: string } | null;
   } | null;
@@ -34,7 +35,7 @@ export default function MyClassesSection({ userId }: { userId: string }) {
   useEffect(() => {
     if (!CLASSES_ENABLED) return;
     supabase.from('class_enrollments')
-      .select('id, status, refunded, amount_paid, service_fee, classes(id, kind, title, coach_name, lesson_count, start_date, end_date, status, venues(name))')
+      .select('id, status, refunded, amount_paid, service_fee, classes(id, kind, sport_type, title, coach_name, lesson_count, start_date, end_date, status, venues(name))')
       .eq('player_id', userId)
       .order('created_at', { ascending: false })
       .then(({ data }) => setRows(((data as unknown as Row[]) ?? []).filter(r => r.classes)));
@@ -64,7 +65,8 @@ export default function MyClassesSection({ userId }: { userId: string }) {
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-gray-900 truncate">{c.title}</p>
                 <p className="text-xs text-gray-500 truncate">{c.venues?.name} · {du ? `Day use · ${fmt(c.start_date)}` : `${c.lesson_count} aulas · ${fmt(c.start_date)} a ${fmt(c.end_date)}`}</p>
-                <div className="flex items-center gap-2 mt-1.5">
+                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                  <SportTag sport={c.sport_type} />
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${tone}`}>{badge}</span>
                   <span className="text-xs font-semibold text-gray-700">{formatBRL(Number(r.amount_paid) + Number(r.service_fee))}</span>
                 </div>

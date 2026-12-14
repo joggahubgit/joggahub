@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { calcFees } from '@/app/lib/checkout';
 import { GAME_TYPE_HINT, gameTypeLabel, getMinPlayersForSport, getMaxPlayersForSport, type GameType } from '@/app/lib/gameConfig';
 import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
+import { SportStrip } from './SportTag';
 import { scheduledHold } from '../lib/classSchedule';
 import { wallMs, wallNowMs } from '../lib/wallClock';
 import { formatBRL } from '@/app/lib/classSchedule';
@@ -186,6 +187,7 @@ export default function PrivateGameReview() {
 
         {/* Game details card */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+          {courtSport && <SportStrip sport={courtSport} large />}
           <div className="px-5 py-4 border-b border-gray-100">
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">Detalhes da partida</p>
             <div className="space-y-3">
@@ -194,7 +196,7 @@ export default function PrivateGameReview() {
                   <div className="w-8 h-8 bg-violet-100 rounded-lg flex items-center justify-center flex-shrink-0">
                     <CalendarDays className="w-4 h-4 text-violet-600" />
                   </div>
-                  <span className="text-sm font-semibold text-gray-800 capitalize">{formattedDate}</span>
+                  <span className="text-sm font-semibold text-gray-800 inline-block first-letter:uppercase">{formattedDate}</span>
                 </div>
               )}
               {time && (

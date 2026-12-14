@@ -4,27 +4,18 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Star, Clock, Users, Share2, Heart, Phone, Mail, ChevronLeft, ChevronRight, GraduationCap, Loader2, Plus, Minus, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
-  ACTIVE_SPORTS, BOOKING_DURATIONS, BOOKING_DURATION_LABEL, bookableSports, getMinPlayersForSport, getMaxPlayersForSport, type BookingDuration, type GameType,
+  ACTIVE_SPORTS, BOOKING_DURATIONS, BOOKING_DURATION_LABEL, bookableSports, gameSport, sportLabel, getMinPlayersForSport, getMaxPlayersForSport, type BookingDuration, type GameType,
 } from '@/app/lib/gameConfig';
 import { bookingPrice, openForWhole } from '@/app/lib/courtPricing';
 import GameTypePicker from './GameTypePicker';
 import SportPicker from './SportPicker';
+import { SportTag } from './SportTag';
 import { CLASSES_ENABLED } from '@/app/lib/features';
 import CourtClassesTab from './classes/CourtClassesTab';
 import { CourtDayUses } from './dayuse/dayUse';
 import { formatBRL } from '@/app/lib/classSchedule';
 
 type TabType = 'home' | 'book' | 'open-games' | 'classes';
-
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal',
-  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete',
-  volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
-
-function sportLabel(s: string) {
-  return SPORT_LABELS[s] ?? s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 function addMinutesToHHMM(hhmm: string, minutes: number): string {
   const [h, m] = hhmm.split(':').map(Number);
@@ -352,7 +343,7 @@ const CourtDetails: React.FC = () => {
     setSelectedOpenSlot(null);
     supabase
       .from('games')
-      .select('id, court_id, slot_id, price_per_player, max_players, current_players, skill_level, scheduled_at')
+      .select('id, court_id, slot_id, price_per_player, max_players, current_players, skill_level, scheduled_at, sport_type')
       .in('court_id', venueCourts.map(c => c.id))
       .eq('is_open', true)
       .gte('scheduled_at', `${selectedDate}T00:00:00`)
@@ -627,17 +618,13 @@ const CourtDetails: React.FC = () => {
 
                 if (slots.length === 0) return null;
 
-                const sportLbl = bookableSports(c).map(sportLabel).join(' · ');
-
                 return (
                   <div key={c.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
                     {/* Court block header */}
                     <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
                       <div>
                         <h3 className="font-bold text-gray-900">{c.name}</h3>
-                        {sportLbl && (
-                          <span className="text-xs text-gray-500">{sportLbl}</span>
-                        )}
+                        <div className="mt-1 flex flex-wrap gap-1.5">{bookableSports(c).map(s => <SportTag key={s} sport={s} />)}</div>
                       </div>
                     </div>
 
@@ -846,7 +833,7 @@ const CourtDetails: React.FC = () => {
                     <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
                       <div>
                         <h3 className="font-bold text-gray-900">{c.name}</h3>
-                        <span className="text-xs text-gray-500">{bookableSports(c).map(sportLabel).join(' · ')}</span>
+                        <div className="mt-1 flex flex-wrap gap-1.5">{bookableSports(c).map(s => <SportTag key={s} sport={s} />)}</div>
                       </div>
                     </div>
                     <div className="p-4">
@@ -891,6 +878,10 @@ const CourtDetails: React.FC = () => {
                               }`}
                             >
                               <span>{slot.time}</span>
+                              {/* Quadra com mais de uma modalidade: diz qual é a desta partida */}
+                              {game && bookableSports(c).length > 1 && (
+                                <span className="text-[10px] leading-tight text-center">{sportLabel(gameSport(game.sport_type, c.sport_type))}</span>
+                              )}
                               {game && !isFull && (
                                 <span className="text-[10px] font-bold">{spotsLeft} vaga{spotsLeft !== 1 ? 's' : ''}</span>
                               )}

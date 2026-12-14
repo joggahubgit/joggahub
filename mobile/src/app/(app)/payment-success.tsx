@@ -9,6 +9,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle, Share2 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
+import { SportStrip } from '@/components/SportTag';
 import { supabase } from '@/lib/supabase';
 import { getEnv } from '@/lib/env';
 import { formatBRL, wallDateTimeLabel } from '@/lib/shared';
@@ -26,6 +28,8 @@ type Params = {
   maxPlayers?: string;
   payMode?: string;
   playerName?: string;
+  courtSport?: string;
+  gameType?: string;
 };
 
 type Result = { kind: string; gameId: string | null; scheduled?: { holdAt: string; amount: number } | null };
@@ -128,18 +132,22 @@ export default function PaymentSuccess() {
               </Text>
             </View>
             {(p.courtName || p.venueName || when.length > 0) && (
-              <View className="bg-gray-50 rounded-2xl p-4 border border-gray-100 gap-2">
-                {!!p.courtName && <Text className="font-semibold text-gray-900 text-sm">{p.courtName}</Text>}
-                {!!p.venueName && <Text className="text-gray-500 text-sm">{p.venueName}</Text>}
+              <View className="bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden">
+                {!!p.courtSport && <SportStrip sport={p.courtSport} large />}
+                <View className="p-4 gap-2">
+                {!!p.venueName && <Text className="font-semibold text-gray-900 text-sm">{p.venueName}</Text>}
+                {!!p.courtName && <Text className="text-gray-500 text-sm">{p.courtName}</Text>}
                 {when.map(w => (
-                  <Text key={w} className="text-gray-600 text-sm capitalize">{w}</Text>
+                  <Text key={w} className="text-gray-600 text-sm">{w.replace(/^./, c => c.toUpperCase())}</Text>
                 ))}
+                {!!p.gameType && <GameTypeTag gameType={p.gameType} />}
                 <View className="pt-1 border-t border-gray-200">
                   <Text className="text-gray-500 text-sm">
                     {p.maxPlayers ? `${p.maxPlayers} jogadores · ` : ''}{split ? 'Divisão' : 'Você pagou tudo'}
                   </Text>
                 </View>
                 {!!p.price && !result.scheduled && <Text className="font-bold text-violet-600 text-sm">{formatBRL(Number(p.price))} retidos no cartão</Text>}
+                </View>
               </View>
             )}
             {!!result.scheduled && (
@@ -191,7 +199,20 @@ export default function PaymentSuccess() {
           <CheckCircle size={36} color={palette.green['600']} />
         </View>
         <Text className="text-2xl font-bold text-gray-900 mb-2">{result.scheduled ? 'Vaga garantida!' : 'Pagamento confirmado!'}</Text>
-        <Text className={`text-gray-500 text-sm text-center ${result.scheduled ? 'mb-4' : 'mb-8'}`}>{message}</Text>
+        <Text className={`text-gray-500 text-sm text-center ${result.scheduled ? 'mb-4' : 'mb-6'}`}>{message}</Text>
+        {!!p.courtSport && (
+          <View className="bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden w-full mb-6">
+            <SportStrip sport={p.courtSport} large />
+            <View className="p-4 gap-1">
+              {!!p.venueName && <Text className="font-semibold text-gray-900 text-sm">{p.venueName}</Text>}
+              {!!p.courtName && <Text className="text-gray-500 text-sm">{p.courtName}</Text>}
+              {when.map(w => (
+                <Text key={w} className="text-gray-600 text-sm">{w.replace(/^./, c => c.toUpperCase())}</Text>
+              ))}
+              {!!p.gameType && <GameTypeTag gameType={p.gameType} />}
+            </View>
+          </View>
+        )}
         {!!result.scheduled && (
           <View className="bg-sky-50 border border-sky-200 rounded-2xl p-4 mb-6 w-full">
             <Text className="text-sm text-sky-900">

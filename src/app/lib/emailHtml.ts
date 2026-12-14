@@ -42,6 +42,8 @@ const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 interface ClassEmailDetails {
+  /** Modalidade, já no nome de exibição ('Futevôlei') */
+  sport?: string;
   title: string;
   coach: string;
   venueName: string;
@@ -85,6 +87,7 @@ export function classEnrolledEmail(d: ClassEmailDetails): string {
     <h1 style="margin:0 0 12px; font-size:20px; font-weight:700; color:#111827;">Você está no day use!</h1>
     <p style="margin:0 0 24px; font-size:15px; line-height:1.6; color:#4b5563;">Sua vaga em <b>${escapeHtml(d.title)}</b> está garantida. Bom jogo!</p>
     <div style="background-color:#f9fafb; border-radius:12px; padding:16px 18px; margin:0 0 24px; font-size:14px;">
+      ${d.sport ? `<p style="margin:0 0 8px; font-size:16px; font-weight:700; color:#0284c7;">${escapeHtml(d.sport)}</p>` : ''}
       <p style="margin:0 0 4px; font-weight:600; color:#111827;">${escapeHtml(d.venueName)} · ${escapeHtml(d.courtName)}</p>
       <p style="margin:0 0 4px; color:#4b5563;">${escapeHtml(d.sessions[0] ?? '')}</p>
       ${classPaymentLines(d, '#0284c7', 'do início').amount}
@@ -96,6 +99,7 @@ export function classEnrolledEmail(d: ClassEmailDetails): string {
     <h1 style="margin:0 0 12px; font-size:20px; font-weight:700; color:#111827;">Inscrição confirmada!</h1>
     <p style="margin:0 0 24px; font-size:15px; line-height:1.6; color:#4b5563;">Sua vaga está garantida em todas as aulas do curso <b>${escapeHtml(d.title)}</b>, com Prof. ${escapeHtml(d.coach)}.</p>
     <div style="background-color:#f9fafb; border-radius:12px; padding:16px 18px; margin:0 0 24px; font-size:14px;">
+      ${d.sport ? `<p style="margin:0 0 8px; font-size:16px; font-weight:700; color:#7c3aed;">${escapeHtml(d.sport)}</p>` : ''}
       <p style="margin:0 0 4px; font-weight:600; color:#111827;">${escapeHtml(d.venueName)} · ${escapeHtml(d.courtName)}</p>
       <div style="margin:8px 0 0;">${lessons}</div>
       ${classPaymentLines(d, '#7c3aed', 'da primeira aula').amount}

@@ -4,7 +4,7 @@
  * the same corrections are applied to the displayed status only.
  */
 import { supabase } from '@/lib/supabase';
-import { gameSport, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs } from '@/lib/shared';
+import { courtSports, gameSport, getMinPlayersForSport, PLAYER_CANCEL_CUTOFF_HOURS, wallMs, wallNowMs } from '@/lib/shared';
 
 export type BookingType = 'slot' | 'game_organizer' | 'game_player';
 
@@ -21,6 +21,8 @@ export interface BookingItem {
   status: string;
   currentPlayers?: number;
   maxPlayers?: number;
+  sport: string;
+  gameType?: string;
   withinCancelCutoff: boolean;
 }
 
@@ -28,7 +30,7 @@ const cutoff = (iso: string | null) => (iso ? wallMs(iso) - wallNowMs() : Infini
 const unique = (xs: (string | null | undefined)[]) => [...new Set(xs.filter(Boolean) as string[])];
 
 async function namesFor(courtIds: string[]) {
-  const { data: courts } = courtIds.length ? await supabase.from('courts').select('id, name, venue_id, sport_type').in('id', courtIds) : { data: [] };
+  const { data: courts } = courtIds.length ? await supabase.from('courts').select('id, name, venue_id, sport_type, sport_types').in('id', courtIds) : { data: [] };
   const venueIds = unique((courts ?? []).map(c => c.venue_id));
   const { data: venues } = venueIds.length ? await supabase.from('venues').select('id, name').in('id', venueIds) : { data: [] };
   return {
@@ -63,13 +65,14 @@ async function slotBookings(userId: string): Promise<BookingItem[]> {
         price: b.total_price ?? 0,
         paymentStatus: b.payment_status ?? 'pending',
         status: b.status,
+        sport: courtSports(c).length === 1 ? c.sport_type : '',
         withinCancelCutoff: cutoff(s.start_time),
       };
     });
 }
 
 async function gameItems(userId: string): Promise<BookingItem[]> {
-  const fields = 'id, court_id, scheduled_at, price_per_player, court_price, max_players, current_players, is_open, status, sport_type, booking_id, created_at';
+  const fields = 'id, court_id, scheduled_at, scheduled_end_at, price_per_player, court_price, max_players, current_players, is_open, status, sport_type, game_type, booking_id, created_at';
   const [{ data: org }, { data: asPlayer }] = await Promise.all([
     supabase.from('games').select(fields).eq('organizer_id', userId),
     supabase.from('game_players').select('game_id, paid').eq('player_id', userId),
@@ -98,12 +101,14 @@ async function gameItems(userId: string): Promise<BookingItem[]> {
       venueName: venue[c?.venue_id]?.name ?? '',
       startTime: g.scheduled_at,
       createdAt: g.created_at ?? g.scheduled_at,
-      endTime: null,
+      endTime: g.scheduled_end_at ?? null,
       price: g._role === 'organizer' && !g.is_open && !(g.price_per_player > 0) ? (g.court_price ?? 0) : (g.price_per_player ?? 0),
       paymentStatus: g._role === 'organizer' || paid[g.id] ? 'paid' : 'pending',
       status,
       currentPlayers: g.current_players,
       maxPlayers: g.max_players,
+      sport,
+      gameType: g.game_type,
       withinCancelCutoff: cutoff(g.scheduled_at),
     };
   });

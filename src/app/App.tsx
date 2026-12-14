@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigationType } from 'react-router-dom';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import SplashScreen from './components/SplashScreen';
@@ -58,6 +58,17 @@ import MyBookings from './components/MyBookings';
 import EditProfile from './components/EditProfile';
 
 /** Root route: already-logged-in visitors skip the marketing Landing and go straight to /home */
+/** Tela nova abre no topo (no "voltar" o navegador mantém a posição). */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  useEffect(() => {
+    if (type !== 'POP') window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+  return null;
+}
+
 function RootRoute() {
   const { user, loading } = useAuth();
   if (loading) return <div className="flex items-center justify-center min-h-screen"><div className="w-8 h-8 border-4 border-violet-600 border-t-transparent rounded-full animate-spin" /></div>;
@@ -89,6 +100,7 @@ function AppRoutes() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-violet-700 via-violet-600 to-indigo-800">
       <div className="max-w-md mx-auto bg-white shadow-2xl min-h-screen">
+        <ScrollToTop />
         <Routes>
         {/* Public */}
         <Route path="/" element={<RootRoute />} />

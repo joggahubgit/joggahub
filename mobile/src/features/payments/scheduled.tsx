@@ -10,7 +10,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { AlertTriangle, CalendarClock } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { supabase } from '@/lib/supabase';
-import { formatBRL, scheduledHold, wallDateTimeLabel } from '@/lib/shared';
+import { formatBRL, gameSport, scheduledHold, wallDateTimeLabel } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
 
 export interface MyScheduledPayment {
@@ -28,6 +28,21 @@ export function deadlineLabel(iso: string) {
 export async function fetchMyScheduledPayments(): Promise<MyScheduledPayment[]> {
   const { data } = await supabase.rpc('my_scheduled_payments');
   return (data ?? []) as MyScheduledPayment[];
+}
+
+/** Modalidade de cada partida ou curso, pelo id. */
+export async function fetchSportsOf(items: MyScheduledPayment[]): Promise<Record<string, string>> {
+  const games = items.flatMap(i => i.game_id ?? []);
+  const classes = items.flatMap(i => i.class_id ?? []);
+  const [g, c] = await Promise.all([
+    games.length ? supabase.from('games').select('id, sport_type, courts(sport_type)').in('id', games) : null,
+    classes.length ? supabase.from('classes').select('id, sport_type').in('id', classes) : null,
+  ]);
+  const out: Record<string, string> = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (g?.data ?? []).forEach((x: any) => { out[x.id] = gameSport(x.sport_type, x.courts?.sport_type); });
+  (c?.data ?? []).forEach(x => { out[x.id] = x.sport_type ?? ''; });
+  return out;
 }
 
 export function useMyScheduledPayment(ref: { gameId?: string | null; classId?: string | null }, refreshKey?: unknown) {

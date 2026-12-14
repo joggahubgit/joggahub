@@ -8,6 +8,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import { useQuery } from '@tanstack/react-query';
 import { Coins } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportTag } from '@/components/SportTag';
 import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, teamSportLabel, teamSportName, wallDate, wallTime } from '@/lib/shared';
 import { GameTypeTag } from '@/components/GameType';
 import { fetchPlayerStats, type PersonRef, type ResultStatus } from './api';
@@ -194,9 +195,14 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
               <Pressable
                 key={m.gameId}
                 onPress={() => router.push({ pathname: '/game/[id]', params: { id: m.gameId } })}
-                className="w-[280px] rounded-2xl border border-gray-200 bg-white p-3 flex-row items-stretch gap-3"
+                className="w-[280px] rounded-2xl border border-gray-200 bg-white p-3"
               >
                 {m.status === 'pending' && <View className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-red-500 border-2 border-white" />}
+                <View className="flex-row items-center gap-1.5 mb-3">
+                  <SportTag sport={sport} />
+                  <GameTypeTag gameType={m.friendly ? 'casual' : 'competitive'} />
+                </View>
+                <View className="flex-row items-stretch gap-3">
                 <View className="flex-row flex-wrap" style={{ width: 136, rowGap: 8, columnGap: 8 }}>
                   <PlayerCell person={me} />
                   <PlayerCell person={m.teammate} />
@@ -224,11 +230,7 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
                   <Text className="text-xs text-gray-500" numberOfLines={1}>
                     {m.venueName}
                   </Text>
-                  {m.friendly && (
-                    <View className="mt-1">
-                      <GameTypeTag gameType="casual" />
-                    </View>
-                  )}
+                </View>
                 </View>
               </Pressable>
             ))}

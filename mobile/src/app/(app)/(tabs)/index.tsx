@@ -18,11 +18,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, Calendar, GraduationCap, MapPin, Menu, Search, Trophy, Users, X, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
+import { DateTile, SportStrip } from '@/components/SportTag';
 import { OpenGameCard } from '@/components/OpenGameCard';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchOpenGames, fetchUpcomingGames, type UpcomingGame } from '@/features/games/api';
 import { fetchUnreadCount, fetchUpcomingBookings, fetchVenueCards, type UpcomingBooking } from '@/features/home/api';
-import { formatBRL, wallDate, wallTime } from '@/lib/shared';
+import { formatBRL, wallTime } from '@/lib/shared';
 import { useRealtimeRefetch } from '@/lib/useRealtimeRefetch';
 import { PendingResultBanner } from '@/features/results/PendingResultBanner';
 import { fetchUpcomingClasses } from '@/features/classes/api';
@@ -30,25 +32,26 @@ import { UpcomingClassCard } from '@/features/classes/components';
 import { CLASSES_ENABLED } from '@/lib/features';
 import palette from '../../../../tailwind.palette';
 
-const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis' };
 
 function BookingCard({ b }: { b: UpcomingBooking }) {
   const isPaid = b.paymentStatus === 'paid';
   return (
     <Pressable onPress={() => router.push('/my-bookings')} className="w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden">
-      <View className="h-1.5 bg-violet-600 w-full" />
+      <SportStrip sport={b.sport} right={
+        <View className={`px-2 py-1 rounded-full ${isPaid ? 'bg-green-100' : 'bg-amber-100'}`}>
+          <Text className={`text-[11px] font-bold ${isPaid ? 'text-green-700' : 'text-amber-700'}`}>{isPaid ? 'Pago' : 'Pendente'}</Text>
+        </View>
+      } />
       <View className="p-4 gap-3">
-        <View className="flex-row items-start justify-between">
+        <View className="flex-row gap-3">
+          <DateTile iso={b.startTime} />
           <View className="flex-1">
-            <Text className="text-sm font-bold text-gray-900">
-              {wallDate(b.startTime)} · {wallTime(b.startTime)}
+            <Text className="font-bold text-gray-900 text-base" numberOfLines={1}>{b.venueName}</Text>
+            <Text className="text-sm text-gray-500" numberOfLines={1}>{b.courtName}</Text>
+            <Text className="mt-1 text-sm text-gray-600">
+              {wallTime(b.startTime)}
               {b.endTime ? ` – ${wallTime(b.endTime)}` : ''}
             </Text>
-            <Text className="text-sm font-semibold text-gray-700">{b.venueName}</Text>
-            <Text className="text-xs text-gray-400">{b.courtName}</Text>
-          </View>
-          <View className={`px-2 py-1 rounded-full ${isPaid ? 'bg-green-100' : 'bg-amber-100'}`}>
-            <Text className={`text-[11px] font-bold ${isPaid ? 'text-green-700' : 'text-amber-700'}`}>{isPaid ? 'Pago' : 'Pendente'}</Text>
           </View>
         </View>
         <View className="flex-row items-center justify-between pt-1 border-t border-gray-100">
@@ -77,24 +80,27 @@ function UpcomingGameCard({ g }: { g: UpcomingGame }) {
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/game/[id]', params: { id: g.id } })}
-      className="w-72 bg-white rounded-2xl border border-gray-200 p-4"
+      className="w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden"
     >
-      <View className="flex-row items-start justify-between mb-3">
-        <View className="flex-1">
-          <Text className="text-xs text-violet-600 font-semibold uppercase tracking-wide mb-0.5">{SPORT_LABELS[g.sport] ?? g.sport}</Text>
-          <Text className="font-bold text-gray-900 text-base">{g.venueName}</Text>
-          <Text className="text-sm text-gray-500">{g.courtName}</Text>
-        </View>
-        <View className={`px-2 py-1 rounded-full ml-2 ${badge.bg}`}>
+      <SportStrip sport={g.sport} right={
+        <View className={`px-2 py-1 rounded-full ${badge.bg}`}>
           <Text className={`text-[11px] font-bold ${badge.fg}`}>{badge.label}</Text>
         </View>
-      </View>
-
-      <View className="flex-row items-center gap-1.5 mb-3">
-        <Calendar size={16} color={palette.gray['600']} />
-        <Text className="text-sm text-gray-600">
-          {wallDate(g.scheduledAt)} · {wallTime(g.scheduledAt)}
-        </Text>
+      } />
+      <View className="p-4">
+      <View className="flex-row gap-3 mb-3">
+        <DateTile iso={g.scheduledAt} />
+        <View className="flex-1">
+          <Text className="font-bold text-gray-900 text-base" numberOfLines={1}>{g.venueName}</Text>
+          <Text className="text-sm text-gray-500" numberOfLines={1}>{g.courtName}</Text>
+          <View className="mt-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+            <Text className="text-sm text-gray-600">
+              {wallTime(g.scheduledAt)}
+              {g.endAt ? ` – ${wallTime(g.endAt)}` : ''}
+            </Text>
+            <GameTypeTag gameType={g.gameType} />
+          </View>
+        </View>
       </View>
 
       <View className="flex-row items-center justify-between mb-2">
@@ -125,6 +131,7 @@ function UpcomingGameCard({ g }: { g: UpcomingGame }) {
             className={`flex-1 h-1.5 rounded-full ${i < g.currentPlayers ? (isFull ? 'bg-green-500' : 'bg-violet-600') : 'bg-gray-200'}`}
           />
         ))}
+      </View>
       </View>
     </Pressable>
   );

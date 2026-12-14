@@ -1,12 +1,13 @@
 // Partidas abertas criadas por jogadores: busca e card, no mesmo desenho do
 // card de day use (dayuse/dayUse.tsx). Usado na Home.
 import { useNavigate } from 'react-router-dom';
-import { Clock, Handshake, Trophy, Users } from 'lucide-react';
+import { Clock, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatBRL } from '@/app/lib/classSchedule';
-import { ACTIVE_SPORTS, gameSport, gameTypeLabel, isFriendly } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, gameSport } from '@/app/lib/gameConfig';
 import { wallDate, wallNowIso, wallTime } from '@/app/lib/wallClock';
-import { SPORT_LABELS } from './dayuse/dayUse';
+import { GameTypeTag } from './GameTypePicker';
+import { SportStrip } from './SportTag';
 
 export interface OpenGame {
   id: string;
@@ -56,17 +57,15 @@ export async function fetchOpenGames(limit: number): Promise<OpenGame[]> {
 export function OpenGameCard({ game }: { game: OpenGame }) {
   const navigate = useNavigate();
   const left = game.maxPlayers - game.currentPlayers;
-  const TypeIcon = isFriendly(game.gameType) ? Handshake : Trophy;
   return (
     <div onClick={() => navigate(`/open-game/${game.id}`)}
-      className="bg-white border border-violet-200 rounded-xl p-4 cursor-pointer hover:shadow-lg transition-shadow">
+      className="bg-white border border-gray-200 rounded-xl overflow-hidden cursor-pointer hover:shadow-lg transition-shadow">
+      <SportStrip sport={game.sport} right={<GameTypeTag gameType={game.gameType} />} />
+      <div className="p-4">
       <div className="flex items-start justify-between mb-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-violet-600 flex items-center gap-1 mb-0.5">
-            <TypeIcon className="w-3.5 h-3.5 flex-shrink-0" />Partida aberta · {gameTypeLabel(game.gameType)}
-          </p>
           <p className="font-bold text-gray-900 truncate">{game.venueName}</p>
-          <p className="text-sm text-gray-500 truncate">{game.courtName}{SPORT_LABELS[game.sport] ? ` · ${SPORT_LABELS[game.sport]}` : ''}</p>
+          <p className="text-sm text-gray-500 truncate">{game.courtName}</p>
         </div>
         <div className="text-right flex-shrink-0 ml-2">
           <p className="text-xl font-bold text-violet-600">{formatBRL(game.pricePerPlayer)}</p>
@@ -91,6 +90,7 @@ export function OpenGameCard({ game }: { game: OpenGame }) {
         {Array.from({ length: game.maxPlayers }).map((_, i) => (
           <div key={i} className={`flex-1 h-1.5 rounded-full ${i < game.currentPlayers ? 'bg-violet-600' : 'bg-gray-200'}`} />
         ))}
+      </div>
       </div>
     </div>
   );

@@ -10,11 +10,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock, GraduationCap, Lock, Mail, MapPin, Phone, Share2, Star } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportTag } from '@/components/SportTag';
 import { fetchCourtPage, fetchOpenGamesBySlot, fetchSlotGrid, type VenueCourt } from '@/features/courts/api';
 import { nextDays, type SlotItem } from '@/features/courts/schedule';
 import { getEnv } from '@/lib/env';
 import {
-  BOOKING_DURATIONS, BOOKING_DURATION_LABEL, formatBRL, getMaxPlayersForSport, getMinPlayersForSport, type BookingDuration, type GameType,
+  BOOKING_DURATIONS, BOOKING_DURATION_LABEL, formatBRL, gameSport, sportLabel, getMaxPlayersForSport, getMinPlayersForSport, type BookingDuration, type GameType,
 } from '@/lib/shared';
 import { GameTypePicker } from '@/components/GameType';
 import { SportPicker } from '@/components/SportPicker';
@@ -26,11 +27,6 @@ import palette from '../../../../tailwind.palette';
 type TabType = 'home' | 'book' | 'open-games' | 'classes';
 const TAB_LABEL: Record<TabType, string> = { home: 'Home', book: 'Agendar', 'open-games': 'Jogos Abertos', classes: 'Aulas' };
 
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei',
-  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete', volleyball: 'Vôlei', beach_tennis: 'Beach Tennis',
-};
-const sportLabel = (s: string) => SPORT_LABELS[s] ?? s;
 
 interface Selected {
   slotId: string;
@@ -75,7 +71,7 @@ function CourtBlock({ court, children }: { court: VenueCourt; children: React.Re
       <View className="flex-row items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
         <View>
           <Text className="font-bold text-gray-900 text-base">{court.name}</Text>
-          {court.sports.length > 0 && <Text className="text-xs text-gray-500">{court.sports.map(sportLabel).join(' · ')}</Text>}
+          <View className="mt-1 flex-row flex-wrap gap-1.5">{court.sports.map(s => <SportTag key={s} sport={s} />)}</View>
         </View>
       </View>
       <View className="p-4">{children}</View>
@@ -634,6 +630,10 @@ export default function CourtDetails() {
                                 className={`py-3 px-1 rounded-xl border items-center gap-0.5 ${box}`}
                               >
                                 <Text className={`text-xs font-semibold ${txt}`}>{slot.time}</Text>
+                                {/* Quadra com mais de uma modalidade: diz qual é a desta partida */}
+                                {game && c.sports.length > 1 && (
+                                  <Text className={`text-[10px] text-center ${txt}`}>{sportLabel(gameSport(game.sport, c.sports[0]))}</Text>
+                                )}
                                 {game && !isFull && (
                                   <Text className={`text-[11px] font-bold ${txt}`}>
                                     {spotsLeft} vaga{spotsLeft !== 1 ? 's' : ''}

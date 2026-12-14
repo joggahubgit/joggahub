@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { GraduationCap, Sun } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '../../lib/features';
-import { wallDate, wallTime } from '../../lib/wallClock';
+import { wallTime } from '../../lib/wallClock';
+import { DateTile, SportStrip } from '../SportTag';
 
 export interface UpcomingClass {
   classId: string;
@@ -18,6 +19,7 @@ export interface UpcomingClass {
   lessonNumber: number;
   lessonCount: number;
   dayUse: boolean;
+  sport: string;
 }
 
 /** "Agora" em Brasília no formato gravado ("YYYY-MM-DDTHH:MM:SS"), para comparar com os horários. */
@@ -34,7 +36,7 @@ export function useUpcomingClasses(userId: string | undefined) {
     (async () => {
       const { data: enr } = await supabase
         .from('class_enrollments')
-        .select('class_id, classes(id, kind, title, coach_name, lesson_count, status, venues(name), courts(name))')
+        .select('class_id, classes(id, kind, sport_type, title, coach_name, lesson_count, status, venues(name), courts(name))')
         .eq('player_id', userId)
         .eq('status', 'active');
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,6 +66,7 @@ export function useUpcomingClasses(userId: string | undefined) {
           lessonNumber: idx + 1,
           lessonCount: list.length,
           dayUse: c.kind === 'day_use',
+          sport: c.sport_type ?? '',
         });
       }
       if (!cancelled) setItems(out);
@@ -81,18 +84,18 @@ export function UpcomingClassCard({ item }: { item: UpcomingClass }) {
       onClick={() => navigate(item.dayUse ? `/day-use/${item.classId}` : `/aulas/${item.classId}`)}
       className="flex-shrink-0 w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden cursor-pointer active:scale-[0.99] transition-transform"
     >
-      <div className={`h-1.5 w-full ${item.dayUse ? 'bg-sky-500' : 'bg-amber-500'}`} />
+      <SportStrip sport={item.sport} right={
+        <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${item.dayUse ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-700'}`}>
+          {item.dayUse ? 'Day use' : `Aula ${item.lessonNumber}/${item.lessonCount}`}
+        </span>
+      } />
       <div className="p-4 flex flex-col gap-3">
-        <div className="flex items-start justify-between">
-          <div className="min-w-0">
-            <p className="text-sm font-bold text-gray-900">
-              {wallDate(item.startsAt)} · {wallTime(item.startsAt)} – {wallTime(item.endsAt)}
-            </p>
-            <p className="text-sm font-semibold text-gray-700 truncate">{item.title}</p>
-            <p className="text-xs text-gray-400 truncate">{item.venueName} · {item.courtName}</p>
-          </div>
-          <div className={`px-2 py-1 rounded-full text-[10px] font-bold flex-shrink-0 ml-2 ${item.dayUse ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-700'}`}>
-            {item.dayUse ? 'Day use' : `Aula ${item.lessonNumber}/${item.lessonCount}`}
+        <div className="flex gap-3">
+          <DateTile iso={item.startsAt} />
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-gray-900 truncate">{item.title}</p>
+            <p className="text-sm text-gray-500 truncate">{item.venueName} · {item.courtName}</p>
+            <p className="mt-1 text-sm text-gray-600">{wallTime(item.startsAt)} – {wallTime(item.endsAt)}</p>
           </div>
         </div>
         <div className="flex items-center justify-between pt-1 border-t border-gray-100">

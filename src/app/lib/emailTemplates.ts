@@ -13,6 +13,7 @@ export async function sendEmail(to: string, subject: string, html: string) {
 }
 
 interface BookingDetails {
+  sport?: string;
   courtName?: string;
   venueName?: string;
   date?: string;
@@ -21,8 +22,9 @@ interface BookingDetails {
   price?: string;
 }
 
-function detailsBlock({ courtName, venueName, date, time, endTime, price }: BookingDetails): string {
+function detailsBlock({ sport, courtName, venueName, date, time, endTime, price }: BookingDetails): string {
   const rows = [
+    sport && `<p style="margin:0 0 8px; font-size:16px; font-weight:700; color:#7c3aed;">${sport}</p>`,
     courtName && `<p style="margin:0 0 4px; font-weight:600; color:#111827;">${courtName}</p>`,
     venueName && `<p style="margin:0 0 4px; color:#6b7280;">${venueName}</p>`,
     (date || time) && `<p style="margin:0 0 4px; color:#4b5563;">${date ?? ''}${date && time ? ' · ' : ''}${time ?? ''}${endTime ? ` – ${endTime}` : ''}</p>`,

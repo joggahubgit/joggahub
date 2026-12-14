@@ -7,7 +7,9 @@ import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '../lib/features';
 import { UpcomingClassCard, useUpcomingClasses } from './classes/UpcomingClassCards';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
-import { ACTIVE_SPORTS, gameSport } from '@/app/lib/gameConfig';
+import { ACTIVE_SPORTS, courtSports, gameSport } from '@/app/lib/gameConfig';
+import { GameTypeTag } from './GameTypePicker';
+import { DateTile, SportStrip } from './SportTag';
 import { OpenGameCard, fetchOpenGames, type OpenGame } from './OpenGameCard';
 import { wallDate, wallTime, wallNowIso } from '@/app/lib/wallClock';
 import { PendingResultBanner } from './PendingResultBanner';
@@ -28,6 +30,7 @@ interface UpcomingGame {
   courtName: string;
   venueName: string;
   sportType: string;
+  gameType: string;
   scheduledAt: string;
   endTime: string | null;
   currentPlayers: number;
@@ -46,6 +49,7 @@ interface UpcomingBooking {
   startTime: string;
   endTime: string | null;
   totalPrice: number;
+  sport: string;
   paymentStatus: string;
 }
 
@@ -109,7 +113,7 @@ export default function Home() {
 
         const activeStatuses = ['scheduled', 'confirmed_booking'];
         const [{ data: asOrganizer }, { data: asPlayer }] = await Promise.all([
-          supabase.from('games').select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status, sport_type')
+          supabase.from('games').select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status, sport_type, game_type, scheduled_end_at')
             .eq('organizer_id', userId).in('status', activeStatuses).gte('scheduled_at', now).order('scheduled_at'),
           supabase.from('game_players').select('game_id').eq('player_id', userId),
         ]);
@@ -120,7 +124,7 @@ export default function Home() {
         let playerGames: any[] = [];
         if (playerGameIds.length > 0) {
           const { data } = await supabase.from('games')
-            .select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status, sport_type')
+            .select('id, court_id, scheduled_at, current_players, max_players, organizer_id, is_open, status, sport_type, game_type, scheduled_end_at')
             .in('id', playerGameIds).in('status', activeStatuses).gte('scheduled_at', now).order('scheduled_at');
           playerGames = data ?? [];
         }
@@ -185,8 +189,9 @@ export default function Home() {
               courtName: court?.name ?? 'Quadra',
               venueName: venue?.name ?? '',
               sportType,
+              gameType: g.game_type,
               scheduledAt: g.scheduled_at,
-              endTime: null,
+              endTime: g.scheduled_end_at ?? null,
               currentPlayers: g.current_players,
               maxPlayers: g.max_players,
               players: allPlayers,
@@ -260,7 +265,7 @@ export default function Home() {
 
         const courtIds = [...new Set(slotRows.map((s: any) => s.court_id).filter(Boolean))];
         const { data: courtRows } = await supabase
-          .from('courts').select('id, name, venue_id').in('id', courtIds);
+          .from('courts').select('id, name, venue_id, sport_type, sport_types').in('id', courtIds);
         const venueIds = [...new Set((courtRows ?? []).map((c: any) => c.venue_id).filter(Boolean))];
         const { data: venueRows } = await supabase
           .from('venues').select('id, name').in('id', venueIds);
@@ -279,6 +284,7 @@ export default function Home() {
               id: b.id,
               courtName: court?.name ?? 'Quadra',
               venueName: venue?.name ?? '',
+              sport: courtSports(court).length === 1 ? court.sport_type : '',
               startTime: slot.start_time,
               endTime: slot.end_time ?? null,
               totalPrice: b.total_price ?? 0,
@@ -437,23 +443,24 @@ export default function Home() {
 
             // Slot booking cards
             ...upcomingBookings.map(booking => {
-              const dateLabel = wallDate(booking.startTime);
               const timeLabel = wallTime(booking.startTime);
               const endLabel = booking.endTime ? wallTime(booking.endTime) : null;
               const isPaid = booking.paymentStatus === 'paid';
 
               return { at: booking.startTime, key: `b_${booking.id}`, node: (
                 <div onClick={() => navigate('/my-bookings', { state: { highlightId: booking.id } })} className="flex-shrink-0 w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden cursor-pointer active:scale-[0.99] transition-transform">
-                  <div className="h-1.5 bg-violet-600 w-full" />
+                  <SportStrip sport={booking.sport} right={
+                    <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${isPaid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                      {isPaid ? 'Pago' : 'Pendente'}
+                    </span>
+                  } />
                   <div className="p-4 flex flex-col gap-3">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="text-sm font-bold text-gray-900">{dateLabel} · {timeLabel}{endLabel ? ` – ${endLabel}` : ''}</p>
-                        <p className="text-sm font-semibold text-gray-700">{booking.venueName}</p>
-                        <p className="text-xs text-gray-400">{booking.courtName}</p>
-                      </div>
-                      <div className={`px-2 py-1 rounded-full text-[10px] font-bold ${isPaid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                        {isPaid ? 'Pago' : 'Pendente'}
+                    <div className="flex gap-3">
+                      <DateTile iso={booking.startTime} />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-gray-900 truncate">{booking.venueName}</p>
+                        <p className="text-sm text-gray-500 truncate">{booking.courtName}</p>
+                        <p className="mt-1 text-sm text-gray-600">{timeLabel}{endLabel ? ` – ${endLabel}` : ''}</p>
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-1 border-t border-gray-100">
@@ -470,44 +477,40 @@ export default function Home() {
 
             // Open game cards
             ...upcomingGames.map(game => {
-              const dateLabel = wallDate(game.scheduledAt);
               const timeLabel = wallTime(game.scheduledAt);
               const isFull = game.currentPlayers >= game.maxPlayers;
               const isPendingPayment = !game.isOpen && game.isOrganizer && !game.organizerPaid;
               const isConfirmed = (isFull || game.status === 'confirmed_booking') && !isPendingPayment;
               const isPendingResults = game.status === 'pending_results';
 
-              const SPORT_LABELS: Record<string, string> = { football: 'Society', society: 'Society', futsal: 'Futsal', futevolei: 'Futevôlei', beach_tennis: 'Beach Tennis' };
               const spotsLeft = game.maxPlayers - game.currentPlayers;
 
               return { at: game.scheduledAt, key: `g_${game.id}`, node: (
                 <div
                   onClick={() => navigate(`/open-game/${game.id}`)}
-                  className="flex-shrink-0 w-72 bg-white rounded-2xl border border-gray-200 p-4 cursor-pointer active:scale-[0.99] transition-transform"
+                  className="flex-shrink-0 w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden cursor-pointer active:scale-[0.99] transition-transform"
                 >
-                  {/* Sport + venue + status */}
-                  <div className="flex items-start justify-between mb-3">
-                    <div>
-                      <p className="text-xs text-violet-600 font-semibold uppercase tracking-wide mb-0.5">
-                        {SPORT_LABELS[game.sportType] ?? game.sportType}
-                      </p>
-                      <p className="font-bold text-gray-900">{game.venueName}</p>
-                      <p className="text-sm text-gray-500">{game.courtName}</p>
-                    </div>
-                    <div className={`px-2 py-1 rounded-full text-[10px] font-bold flex-shrink-0 ml-2 ${
+                  <SportStrip sport={game.sportType} right={
+                    <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
                       isPendingResults ? 'bg-orange-100 text-orange-700' :
                       isPendingPayment ? 'bg-amber-100 text-amber-700' :
                       isConfirmed ? 'bg-green-100 text-green-700' :
                       'bg-amber-100 text-amber-700'
                     }`}>
                       {isPendingResults ? 'Aguardando dados' : isPendingPayment ? 'Pagamento pendente' : isConfirmed ? 'Confirmada' : 'Aguardando'}
+                    </span>
+                  } />
+                  <div className="p-4">
+                  <div className="flex gap-3 mb-3">
+                    <DateTile iso={game.scheduledAt} />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-gray-900 truncate">{game.venueName}</p>
+                      <p className="text-sm text-gray-500 truncate">{game.courtName}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">
+                        <span>{timeLabel}{game.endTime ? ` – ${wallTime(game.endTime)}` : ''}</span>
+                        <GameTypeTag gameType={game.gameType} />
+                      </div>
                     </div>
-                  </div>
-
-                  {/* Date + time */}
-                  <div className="flex items-center gap-1.5 text-sm text-gray-600 mb-3">
-                    <Calendar className="w-4 h-4" />
-                    <span>{dateLabel} · {timeLabel}</span>
                   </div>
 
                   {/* Players count + vagas badge */}
@@ -534,6 +537,7 @@ export default function Home() {
                         className={`flex-1 h-1.5 rounded-full ${i < game.currentPlayers ? (isFull ? 'bg-green-500' : 'bg-violet-600') : 'bg-gray-200'}`}
                       />
                     ))}
+                  </div>
                   </div>
                 </div>
               ) };

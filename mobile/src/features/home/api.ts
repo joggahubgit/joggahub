@@ -1,6 +1,6 @@
 /** Home-screen queries not covered by games/api.ts, ported from Home.tsx (web). */
 import { supabase } from '@/lib/supabase';
-import { ACTIVE_SPORTS, wallNowIso } from '@/lib/shared';
+import { ACTIVE_SPORTS, courtSports, wallNowIso } from '@/lib/shared';
 
 export interface UpcomingBooking {
   id: string;
@@ -10,6 +10,7 @@ export interface UpcomingBooking {
   endTime: string | null;
   totalPrice: number;
   paymentStatus: string;
+  sport: string;
 }
 
 /** Plain slot bookings (no private game attached), mirrors Home.fetchUpcomingBookings. */
@@ -46,7 +47,7 @@ export async function fetchUpcomingBookings(userId: string): Promise<UpcomingBoo
     .gte('start_time', now);
   if (!slots?.length) return [];
 
-  const { data: courts } = await supabase.from('courts').select('id, name, venue_id').in('id', [...new Set(slots.map(s => s.court_id))]);
+  const { data: courts } = await supabase.from('courts').select('id, name, venue_id, sport_type, sport_types').in('id', [...new Set(slots.map(s => s.court_id))]);
   const venueIds = [...new Set((courts ?? []).map(c => c.venue_id).filter(Boolean))];
   const { data: venues } = venueIds.length ? await supabase.from('venues').select('id, name').in('id', venueIds) : { data: [] };
 
@@ -67,6 +68,7 @@ export async function fetchUpcomingBookings(userId: string): Promise<UpcomingBoo
         endTime: slot.end_time ?? null,
         totalPrice: b.total_price ?? 0,
         paymentStatus: b.payment_status ?? 'pending',
+        sport: courtSports(court).length === 1 ? court.sport_type : '',
       };
     })
     .sort((a, b) => a.startTime.localeCompare(b.startTime))

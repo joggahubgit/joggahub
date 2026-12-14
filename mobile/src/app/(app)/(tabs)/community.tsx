@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, MapPin, Trophy } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportTag } from '@/components/SportTag';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ComingSoonBanner } from '@/components/ui/ComingSoonBanner';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -214,14 +215,18 @@ export default function Community() {
             ) : (
               feed.data.map(item => (
                 <View key={item.id} className="bg-white rounded-xl border border-gray-200 p-4">
+                  {(!!item.sport || item.friendly) && (
+                    <View className="flex-row items-center gap-1.5 mb-2">
+                      <SportTag sport={item.sport} />
+                      {item.friendly && <GameTypeTag gameType="casual" />}
+                    </View>
+                  )}
                   <View className="flex-row items-center gap-1 mb-3">
                     <MapPin size={14} color={palette.gray['400']} />
                     <Text className="text-xs text-gray-400 flex-1" numberOfLines={1}>
-                      {item.sport ? `${teamSportLabel(item.sport)} · ` : ''}
                       {item.venueName}
                       {item.date ? ` · ${feedDate(item.date)}` : ''}
                     </Text>
-                    {item.friendly && <GameTypeTag gameType="casual" />}
                   </View>
                   <View className="flex-row items-center gap-3">
                     <TeamBox team={item.teamA} winner={item.winningTeam === 'a'} />

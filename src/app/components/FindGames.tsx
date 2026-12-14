@@ -5,7 +5,9 @@ import { supabase } from '@/lib/supabase';
 import { DayUseListCard, useOpenDayUses } from './dayuse/dayUse';
 import { ACTIVE_SPORTS, gameSport } from '@/app/lib/gameConfig';
 import { wallNowIso } from '@/app/lib/wallClock';
+import { formatBRL } from '@/app/lib/classSchedule';
 import { GameTypeTag } from './GameTypePicker';
+import { SportStrip } from './SportTag';
 
 interface GameCard {
   id: string;
@@ -20,12 +22,6 @@ interface GameCard {
   pricePerPlayer: number;
   gameType: string;
 }
-
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal',
-  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete',
-  volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
 
 export default function FindGames() {
   const navigate = useNavigate();
@@ -133,19 +129,17 @@ export default function FindGames() {
           <div
             key={game.id}
             onClick={() => navigate(`/open-game/${game.id}`)}
-            className="bg-white rounded-2xl border border-gray-200 p-5 cursor-pointer hover:shadow-lg transition-shadow"
+            className="bg-white rounded-2xl border border-gray-200 overflow-hidden cursor-pointer hover:shadow-lg transition-shadow"
           >
-            {/* Sport + venue */}
-            <div className="flex items-start justify-between mb-3">
+            <SportStrip sport={game.sport} right={<GameTypeTag gameType={game.gameType} />} />
+            <div className="p-4">
+            <div className="flex items-start justify-between mb-2">
               <div>
-                <p className="text-xs text-violet-600 font-semibold uppercase tracking-wide mb-0.5">
-                  {SPORT_LABELS[game.sport] ?? game.sport}
-                </p>
                 <p className="font-bold text-gray-900">{game.venueName}</p>
                 <p className="text-sm text-gray-500">{game.courtName}</p>
               </div>
               <div className="text-right">
-                <p className="text-xl font-bold text-violet-600">R$ {game.pricePerPlayer}</p>
+                <p className="text-xl font-bold text-violet-600">{formatBRL(Number(game.pricePerPlayer) || 0)}</p>
                 <p className="text-xs text-gray-400">por pessoa</p>
               </div>
             </div>
@@ -154,9 +148,8 @@ export default function FindGames() {
             <div className="flex items-center gap-4 text-sm text-gray-600 mb-3">
               <div className="flex items-center gap-1.5">
                 <Clock className="w-4 h-4" />
-                <span className="capitalize">{game.date} · {game.time}</span>
+                <span className="inline-block first-letter:uppercase">{game.date} · {game.time}</span>
               </div>
-              <GameTypeTag gameType={game.gameType} />
             </div>
 
             {/* Players bar */}
@@ -183,6 +176,7 @@ export default function FindGames() {
                   className={`flex-1 h-1.5 rounded-full ${i < game.currentPlayers ? 'bg-violet-600' : 'bg-gray-200'}`}
                 />
               ))}
+            </div>
             </div>
           </div>
         ))}

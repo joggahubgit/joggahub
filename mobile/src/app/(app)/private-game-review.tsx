@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CalendarDays, ChevronRight, Clock, CreditCard, Lock, MapPin, Shield, Trophy, Users } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/Text';
+import { SportStrip } from '@/components/SportTag';
 import { calcFees, startCheckout } from '@/features/payments/checkout';
 import { ScheduledHoldNotice } from '@/features/payments/scheduled';
 import { GAME_TYPE_HINT, formatBRL, gameTypeLabel, getMaxPlayersForSport, getMinPlayersForSport, wallMs, wallNowMs, type GameType } from '@/lib/shared';
@@ -89,6 +90,8 @@ export default function PrivateGameReview() {
           maxPlayers: split ? maxSplit : players,
           payMode: p.payMode,
           price: holdTotal.toFixed(2),
+          courtSport: p.courtSport,
+          gameType: p.gameType,
         },
       );
     } catch (e) {
@@ -125,11 +128,12 @@ export default function PrivateGameReview() {
         <View className="px-5 py-6 gap-4">
           {/* Game details card */}
           <View className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            {!!p.courtSport && <SportStrip sport={p.courtSport} large />}
             <View className="px-5 py-4 border-b border-gray-100 gap-3">
               <Text className="text-xs font-bold text-gray-400 uppercase tracking-wide">Detalhes da partida</Text>
               {!!p.date && (
                 <Row icon={<CalendarDays size={16} color={palette.violet['600']} />}>
-                  <Text className="text-sm font-semibold text-gray-800 capitalize">{formatDate(p.date)}</Text>
+                  <Text className="text-sm font-semibold text-gray-800">{formatDate(p.date).replace(/^./, c => c.toUpperCase())}</Text>
                 </Row>
               )}
               {!!p.time && (

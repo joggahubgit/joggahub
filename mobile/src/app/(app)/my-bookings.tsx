@@ -7,6 +7,8 @@ import { supabase } from '@/lib/supabase';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Calendar, CheckCircle, ChevronLeft, ChevronRight, Clock, MapPin, Shield, Trophy, Users, XCircle } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { GameTypeTag } from '@/components/GameType';
+import { DateTile, SportStrip } from '@/components/SportTag';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { MyClassesSection } from '@/features/classes/components';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -101,7 +103,6 @@ export default function MyBookings() {
 
   const card = (item: BookingItem) => {
     const dimmed = item.status === 'cancelled' || item.status === 'closed';
-    const top = dimmed ? 'bg-gray-300' : item.type === 'slot' ? 'bg-violet-600' : item.type === 'game_organizer' ? 'bg-orange-500' : 'bg-blue-500';
     const clickable = item.type !== 'slot';
     return (
       <Pressable
@@ -110,49 +111,43 @@ export default function MyBookings() {
         onPress={() => router.push({ pathname: '/game/[id]', params: { id: item.id } })}
         className={`bg-white rounded-2xl border overflow-hidden ${dimmed ? 'border-gray-100 opacity-60' : 'border-gray-200'}`}
       >
-        <View className={`h-1 w-full ${top}`} />
+        <SportStrip sport={item.sport} right={<StatusChip item={item} />} />
         <View className="p-4 gap-3">
-          <View className="flex-row items-start justify-between gap-2">
+          <View className="flex-row gap-3">
+            <DateTile iso={item.startTime} />
             <View className="flex-1">
-              <View className="flex-row items-center gap-2 mb-0.5 flex-wrap">
-                <Text className="font-bold text-gray-900 text-base" numberOfLines={1}>
-                  {item.courtName}
-                </Text>
-                <TypeBadge item={item} />
-              </View>
+              <Text className="font-bold text-gray-900 text-base" numberOfLines={1}>{item.venueName || item.courtName}</Text>
               {!!item.venueName && (
                 <View className="flex-row items-center gap-1">
                   <MapPin size={14} color={palette.gray['500']} />
-                  <Text className="text-sm text-gray-500">{item.venueName}</Text>
+                  <Text className="text-sm text-gray-500 flex-1" numberOfLines={1}>{item.courtName}</Text>
                 </View>
               )}
-            </View>
-            <StatusChip item={item} />
-          </View>
-
-          <View className="flex-row flex-wrap items-center" style={{ columnGap: 16, rowGap: 4 }}>
-            <View className="flex-row items-center gap-1.5">
-              <Calendar size={16} color={palette.violet['500']} />
-              <Text className="text-sm text-gray-600">{fmtDate(item.startTime).replace(/^./, c => c.toUpperCase())}</Text>
-            </View>
-            <View className="flex-row items-center gap-1.5">
-              <Clock size={16} color={palette.violet['500']} />
-              <Text className="text-sm text-gray-600">
-                {wallTime(item.startTime)}
-                {item.endTime ? ` – ${wallTime(item.endTime)}` : ''}
-              </Text>
-            </View>
-            {!!item.maxPlayers && (
-              <View className="flex-row items-center gap-1.5">
-                <Users size={16} color={palette.violet['500']} />
-                <Text className="text-sm text-gray-600">
-                  {item.currentPlayers}/{item.maxPlayers} jogadores
-                </Text>
+              <View className="mt-1 flex-row flex-wrap items-center" style={{ columnGap: 16, rowGap: 4 }}>
+                <View className="flex-row items-center gap-1.5">
+                  <Clock size={16} color={palette.gray['400']} />
+                  <Text className="text-sm text-gray-600">
+                    {wallTime(item.startTime)}
+                    {item.endTime ? ` – ${wallTime(item.endTime)}` : ''}
+                  </Text>
+                </View>
+                {!!item.maxPlayers && (
+                  <View className="flex-row items-center gap-1.5">
+                    <Users size={16} color={palette.gray['400']} />
+                    <Text className="text-sm text-gray-600">
+                      {item.currentPlayers}/{item.maxPlayers} jogadores
+                    </Text>
+                  </View>
+                )}
               </View>
-            )}
+              <View className="mt-2 flex-row flex-wrap items-center gap-1.5">
+                <TypeBadge item={item} />
+                {!!item.gameType && <GameTypeTag gameType={item.gameType} />}
+              </View>
+            </View>
           </View>
 
-          <View className="flex-row items-center justify-between pt-1 border-t border-gray-100">
+          <View className="flex-row items-center justify-between pt-3 border-t border-gray-100">
             <Text className="text-sm font-bold text-violet-600">{formatBRL(item.price)}</Text>
             {canCancel(item) ? (
               <Pressable onPress={() => setCancelTarget(item)} className="flex-row items-center gap-1.5" hitSlop={8}>

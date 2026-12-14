@@ -4,11 +4,12 @@ import { ArrowLeft, GraduationCap, MapPin, CalendarDays, Users, CheckCircle, Ale
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import BottomNav from '../BottomNav';
+import { SportStrip, SportTag } from '../SportTag';
 import ScheduledStatusBanner, { useMyScheduledPayment } from '../payments/ScheduledStatusBanner';
 import { CLASS_ENROLL_CUTOFF_HOURS, CLASS_LEAVE_HOURS, classLevelLabel, classPaymentPlan, classServiceFee, formatBRL, formatSessionDate } from '../../lib/classSchedule';
 
 interface ClassFull {
-  id: string; kind?: string; title: string; coach_name: string; description: string | null; level: string;
+  id: string; kind?: string; sport_type: string; title: string; coach_name: string; description: string | null; level: string;
   capacity: number; enrolled_count: number; price: number; lesson_count: number;
   start_date: string; end_date: string; status: string;
   venues: { name: string; city: string | null; address: string | null } | null;
@@ -52,7 +53,7 @@ export default function ClassDetailPage() {
     if (!id) return;
     const [{ data: c }, { data: s }, { data: e }] = await Promise.all([
       supabase.from('classes')
-        .select('id, kind, title, coach_name, description, level, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, venues(name, city, address), courts(name)')
+        .select('id, kind, sport_type, title, coach_name, description, level, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, venues(name, city, address), courts(name)')
         .eq('id', id).maybeSingle(),
       supabase.from('class_sessions').select('id, starts_at, ends_at').eq('class_id', id).order('starts_at'),
       user
@@ -156,7 +157,9 @@ export default function ClassDetailPage() {
 
         {enrolled && <ScheduledStatusBanner payment={myScheduled} />}
 
-        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3 text-sm text-gray-700">
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <SportStrip sport={cls.sport_type} large />
+          <div className="p-5 space-y-3 text-sm text-gray-700">
           <p className="flex items-start gap-3"><MapPin className="w-5 h-5 text-gray-400 flex-shrink-0" />
             <span><b className="text-gray-900">{cls.venues?.name}</b> · {cls.courts?.name}{cls.venues?.address ? <><br /><span className="text-gray-500">{cls.venues.address}{cls.venues.city ? `, ${cls.venues.city}` : ''}</span></> : null}</span>
           </p>
@@ -165,6 +168,7 @@ export default function ClassDetailPage() {
             {cls.enrolled_count}/{cls.capacity} alunos{!cancelled && !enrolled && (left > 0 ? ` · ${left} ${left === 1 ? 'vaga' : 'vagas'}` : ' · Lotado')}
           </p>
           {cls.description && <p className="pt-2 border-t border-gray-100 whitespace-pre-line text-gray-600">{cls.description}</p>}
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 p-5">
@@ -219,7 +223,7 @@ export default function ClassDetailPage() {
             ) : (
               <>
                 <div className="flex items-baseline justify-between mb-2 text-sm">
-                  <span className="text-gray-500">Curso {formatBRL(Number(cls.price))} + taxa {formatBRL(fee)}</span>
+                  <span className="text-gray-500 flex items-center gap-2 flex-wrap"><SportTag sport={cls.sport_type} />Curso {formatBRL(Number(cls.price))} + taxa {formatBRL(fee)}</span>
                   <span className="text-lg font-bold text-gray-900">{formatBRL(total)}</span>
                 </div>
                 {plan && (

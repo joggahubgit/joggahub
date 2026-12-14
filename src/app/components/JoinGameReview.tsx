@@ -6,6 +6,7 @@ import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import { supabase } from '@/lib/supabase';
 import { formatBRL } from '@/app/lib/classSchedule';
 import { GameTypeTag } from './GameTypePicker';
+import { SportStrip } from './SportTag';
 
 interface JoinState {
   gameId: string;
@@ -25,16 +26,6 @@ interface JoinState {
   gamePayMode?: 'split' | 'full';
   team?: 'a' | 'b';
   gameType?: string;
-}
-
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal',
-  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete',
-  volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
-
-function sportLabel(s: string) {
-  return SPORT_LABELS[s] ?? s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function formatDate(iso: string) {
@@ -164,13 +155,13 @@ export default function JoinGameReview() {
 
         {/* Match summary */}
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <SportStrip sport={state.courtSport} large />
           <div className="p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
-                <p className="text-lg font-bold text-gray-900 leading-snug capitalize">{formatDate(state.date)}</p>
+                <p className="text-lg font-bold text-gray-900 leading-snug first-letter:uppercase">{formatDate(state.date)}</p>
                 <p className="text-lg font-bold text-gray-900">{state.time}{state.endTime ? ` – ${state.endTime}` : ''}</p>
                 <div className="mt-2 space-y-1">
-                  <p className="text-sm text-gray-500">{sportLabel(state.courtSport)}</p>
                   <p className="text-sm text-gray-500">{state.courtName}</p>
                   <div className="flex items-center gap-1 text-sm text-gray-500">
                     <MapPin className="w-3.5 h-3.5 flex-shrink-0" />

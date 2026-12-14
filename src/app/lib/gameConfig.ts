@@ -98,6 +98,15 @@ export const teamSportName = (sportType: string | null | undefined) =>
 export const teamSportLabel = (sportType: string | null | undefined) =>
   sportType === 'beach_tennis' ? 'Beach Tennis' : 'Futevôlei';
 
+const SPORT_LABELS: Record<string, string> = {
+  football: 'Society', society: 'Society', futsal: 'Futsal',
+  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete', volleyball: 'Vôlei',
+  beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
+};
+/** Display name of any sport, including the ones not offered right now ('' when unknown). */
+export const sportLabel = (sportType: string | null | undefined): string =>
+  !sportType ? '' : SPORT_LABELS[sportType] ?? sportType.charAt(0).toUpperCase() + sportType.slice(1);
+
 /** Which sport's rating to show first: the one the player has played most. */
 export function mainTeamSport(ratings: { sport_type: string; matches_played: number }[]): string {
   const rows = ratings.filter(r => hasTeams(r.sport_type)).sort((a, b) => b.matches_played - a.matches_played);

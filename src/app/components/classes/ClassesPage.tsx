@@ -7,6 +7,8 @@ import { classLevelLabel, formatBRL } from '../../lib/classSchedule';
 import { ACTIVE_SPORTS } from '../../lib/gameConfig';
 import { normalizeText } from '../../lib/citySearch';
 import BottomNav from '../BottomNav';
+import { SportStrip } from '../SportTag';
+import { sportLabel } from '../../lib/gameConfig';
 
 export interface ClassCard {
   id: string;
@@ -64,7 +66,7 @@ export default function ClassesPage() {
   const visible = useMemo(() => {
     const q = normalizeText(query);
     const list = classes.filter(c => !q || normalizeText(
-      `${c.title} ${c.coach_name} ${c.venues?.name ?? ''} ${c.venues?.city ?? ''}`,
+      `${c.title} ${sportLabel(c.sport_type)} ${c.coach_name} ${c.venues?.name ?? ''} ${c.venues?.city ?? ''}`,
     ).includes(q));
     const local = (c: ClassCard) => (myCity && normalizeText(c.venues?.city ?? '').startsWith(myCity) ? 0 : 1);
     return [...list].sort((a, b) => local(a) - local(b) || a.start_date.localeCompare(b.start_date));
@@ -80,7 +82,7 @@ export default function ClassesPage() {
         <p className="text-sm text-violet-100 mb-4">Cursos com professor nos clubes. Inscreva-se e pague pelo app.</p>
         <div className="bg-white rounded-xl p-3 flex items-center gap-3">
           <Search className="w-5 h-5 text-gray-400" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar curso, professor, clube ou cidade"
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar curso, modalidade, professor ou clube"
             className="flex-1 outline-none text-gray-700 text-sm" />
         </div>
       </div>
@@ -104,13 +106,9 @@ export default function ClassesPage() {
 export function ClassListCard({ c, enrolled, onClick }: { c: ClassCard; enrolled?: boolean; onClick: () => void }) {
   const left = c.capacity - c.enrolled_count;
   return (
-    <button onClick={onClick} className="w-full text-left bg-white rounded-2xl border border-gray-200 p-4 hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-bold text-gray-900">{c.title}</p>
-          <p className="text-sm text-gray-500">Prof. {c.coach_name} · {classLevelLabel(c.level)}</p>
-        </div>
-        {enrolled ? (
+    <button onClick={onClick} className="w-full text-left bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-md transition-shadow">
+      <SportStrip sport={c.sport_type} right={
+        enrolled ? (
           <span className="flex-shrink-0 text-[11px] font-semibold px-2 py-1 rounded-full bg-violet-100 text-violet-700">Inscrito</span>
         ) : left <= 0 ? (
           <span className="flex-shrink-0 text-[11px] font-semibold px-2 py-1 rounded-full bg-gray-100 text-gray-500">Lotado</span>
@@ -118,14 +116,18 @@ export function ClassListCard({ c, enrolled, onClick }: { c: ClassCard; enrolled
           <span className="flex-shrink-0 text-[11px] font-semibold px-2 py-1 rounded-full bg-green-50 text-green-700">
             {left} {left === 1 ? 'vaga' : 'vagas'}
           </span>
-        )}
-      </div>
+        )
+      } />
+      <div className="p-4">
+      <p className="font-bold text-gray-900">{c.title}</p>
+      <p className="text-sm text-gray-500">Prof. {c.coach_name} · {classLevelLabel(c.level)}</p>
       <div className="mt-3 space-y-1.5 text-sm text-gray-600">
         <p className="flex items-center gap-2"><MapPin className="w-4 h-4 text-gray-400" />{c.venues?.name}{c.venues?.city ? ` · ${c.venues.city}` : ''}</p>
         <p className="flex items-center gap-2"><CalendarDays className="w-4 h-4 text-gray-400" />{c.lesson_count} aulas · {fmt(c.start_date)} a {fmt(c.end_date)}</p>
         <p className="flex items-center gap-2"><Users className="w-4 h-4 text-gray-400" />{c.enrolled_count}/{c.capacity} alunos</p>
       </div>
       <p className="mt-3 text-lg font-bold text-violet-600">{formatBRL(Number(c.price))} <span className="text-xs font-normal text-gray-400">o curso todo</span></p>
+      </div>
     </button>
   );
 }

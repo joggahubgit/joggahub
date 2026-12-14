@@ -5,6 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Loader2, XCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import BottomNav from '../BottomNav';
+import { SportStrip } from '../SportTag';
+import { sportLabel } from '../../lib/gameConfig';
 import { classEnrolledEmail, sendEmail } from '../../lib/emailTemplates';
 import { CLASS_CAPTURE_HOURS, CLASS_LEAVE_HOURS, formatSessionDate, wallDateTimeLabel } from '../../lib/classSchedule';
 
@@ -16,7 +18,7 @@ async function sendClassEmail(classId: string, sessionId: string, scheduledHoldA
     const { data: { user } } = await supabase.auth.getUser();
     if (!user?.email) return;
     const [{ data: c }, { data: s }, { data: e }] = await Promise.all([
-      supabase.from('classes').select('kind, title, coach_name, venues(name), courts(name)').eq('id', classId).maybeSingle(),
+      supabase.from('classes').select('kind, sport_type, title, coach_name, venues(name), courts(name)').eq('id', classId).maybeSingle(),
       supabase.from('class_sessions').select('starts_at, ends_at').eq('class_id', classId).order('starts_at'),
       supabase.from('class_enrollments').select('amount_paid, service_fee, payment_held').eq('stripe_session_id', sessionId).maybeSingle(),
     ]);
@@ -30,6 +32,7 @@ async function sendClassEmail(classId: string, sessionId: string, scheduledHoldA
       holdOn: scheduledHoldAt ? wallDateTimeLabel(scheduledHoldAt) : undefined,
       chargeAt: first ? wallDateTimeLabel(first, CLASS_CAPTURE_HOURS) : undefined,
       leaveUntil: first ? wallDateTimeLabel(first, CLASS_LEAVE_HOURS) : undefined,
+      sport: sportLabel(cls.sport_type),
       title: cls.title,
       coach: cls.coach_name,
       venueName: cls.venues?.name ?? '',
@@ -44,7 +47,7 @@ async function sendClassEmail(classId: string, sessionId: string, scheduledHoldA
 }
 
 type State = { kind: 'waiting' }
-  | { kind: 'done'; classId: string; dayUse: boolean; held: boolean; chargeAt?: string; leaveUntil?: string; holdOn?: string }
+  | { kind: 'done'; classId: string; dayUse: boolean; sport: string; title: string; held: boolean; chargeAt?: string; leaveUntil?: string; holdOn?: string }
   | { kind: 'failed'; error: string };
 
 export default function ClassPaymentSuccess() {
@@ -64,13 +67,13 @@ export default function ClassPaymentSuccess() {
       if (stop) return;
       if (data?.status === 'done' && data.classId) {
         const [{ data: k }, { data: f }, { data: en }] = await Promise.all([
-          supabase.from('classes').select('kind').eq('id', data.classId).maybeSingle(),
+          supabase.from('classes').select('kind, sport_type, title').eq('id', data.classId).maybeSingle(),
           supabase.from('class_sessions').select('starts_at').eq('class_id', data.classId).order('starts_at').limit(1).maybeSingle(),
           supabase.from('class_enrollments').select('payment_held').eq('stripe_session_id', sessionId).maybeSingle(),
         ]);
         const first = f?.starts_at as string | undefined;
         setState({
-          kind: 'done', classId: data.classId, dayUse: k?.kind === 'day_use', held: !!en?.payment_held,
+          kind: 'done', classId: data.classId, dayUse: k?.kind === 'day_use', sport: k?.sport_type ?? '', title: k?.title ?? '', held: !!en?.payment_held,
           holdOn: data.scheduled?.holdAt ? wallDateTimeLabel(data.scheduled.holdAt) : undefined,
           chargeAt: first ? wallDateTimeLabel(first, CLASS_CAPTURE_HOURS) : undefined,
           leaveUntil: first ? wallDateTimeLabel(first, CLASS_LEAVE_HOURS) : undefined,
@@ -105,6 +108,12 @@ export default function ClassPaymentSuccess() {
             <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4"><CheckCircle className="w-9 h-9 text-green-600" /></div>
             <p className="font-bold text-gray-900 text-xl">Inscrição confirmada!</p>
             <p className="text-sm text-gray-500 mt-1">{state.dayUse ? 'Você está dentro do day use. Bom jogo!' : 'Sua vaga está garantida em todas as aulas.'}</p>
+            {state.sport && (
+              <div className="mt-4 bg-gray-50 rounded-2xl border border-gray-100 text-left overflow-hidden">
+                <SportStrip sport={state.sport} large />
+                <p className="px-5 py-3 font-semibold text-gray-900">{state.title}</p>
+              </div>
+            )}
             <div className="mt-4 bg-gray-50 rounded-2xl p-4 text-left text-sm text-gray-600 space-y-1">
               {state.holdOn
                 ? <p><b className="text-gray-900">Nada foi cobrado agora.</b> Seu cartão ficou salvo: em <b className="text-gray-900">{state.holdOn}</b> reservamos o valor, que é cobrado em <b className="text-gray-900">{state.chargeAt}</b>. Se o banco recusar, avisamos e você tem 24h para pagar.</p>

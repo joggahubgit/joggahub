@@ -38,6 +38,7 @@ export interface UpcomingGame {
   courtName: string;
   venueName: string;
   sport: string;
+  gameType: string;
   scheduledAt: string;
   endAt: string | null;
   currentPlayers: number;
@@ -50,7 +51,7 @@ export interface UpcomingGame {
 /** Games the user organizes or plays in, starting from now (mirrors Home.fetchUpcomingGames). */
 export async function fetchUpcomingGames(userId: string): Promise<UpcomingGame[]> {
   const now = wallNowIso();
-  const cols = 'id, court_id, scheduled_at, scheduled_end_at, current_players, max_players, organizer_id, is_open, booking_id, status, sport_type';
+  const cols = 'id, court_id, scheduled_at, scheduled_end_at, current_players, max_players, organizer_id, is_open, booking_id, status, sport_type, game_type';
 
   const [org, mine] = await Promise.all([
     supabase.from('games').select(cols).eq('organizer_id', userId).in('status', ACTIVE).gte('scheduled_at', now),
@@ -106,6 +107,7 @@ export async function fetchUpcomingGames(userId: string): Promise<UpcomingGame[]
       courtName: court?.name ?? 'Quadra',
       venueName: venues[court?.venue_id]?.name ?? '',
       sport: gameSport(g.sport_type, court?.sport_type),
+      gameType: g.game_type,
       scheduledAt: g.scheduled_at,
       endAt: g.scheduled_end_at ?? null,
       currentPlayers: g.current_players ?? 0,

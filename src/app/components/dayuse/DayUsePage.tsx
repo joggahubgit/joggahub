@@ -10,6 +10,7 @@ import ScheduledStatusBanner, { useMyScheduledPayment } from '../payments/Schedu
 import { CLASS_ENROLL_CUTOFF_HOURS, classPaymentPlan, classServiceFee, formatBRL, formatSessionDate } from '../../lib/classSchedule';
 import { wallNowMs } from '../classes/ClassDetailPage';
 import { SPORT_LABELS } from './dayUse';
+import { SportStrip, SportTag } from '../SportTag';
 
 export const DAY_USE_LEAVE_HOURS = 24;
 const wallMs = (iso: string) => new Date(`${iso.substring(0, 19)}Z`).getTime();
@@ -164,7 +165,7 @@ export default function DayUsePage() {
         </div>
         <p className="text-xs font-semibold uppercase tracking-wide text-sky-100 flex items-center gap-1"><Sun className="w-3.5 h-3.5" />Partida aberta · Day use</p>
         <h1 className="text-2xl font-bold mt-1">{du.title}</h1>
-        <p className="text-sky-100 mt-1">{SPORT_LABELS[du.sport_type] ?? ''}{SPORT_LABELS[du.sport_type] ? ' · ' : ''}organizado pelo clube</p>
+        <p className="text-sky-100 mt-1">Organizado pelo clube</p>
       </div>
 
       <div className="px-6 -mt-4 space-y-3">
@@ -186,14 +187,17 @@ export default function DayUsePage() {
           </div>
         )}
 
-        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3 text-sm text-gray-700">
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <SportStrip sport={du.sport_type} large />
+          <div className="p-5 space-y-3 text-sm text-gray-700">
           <p className="flex items-start gap-3"><MapPin className="w-5 h-5 text-gray-400 flex-shrink-0" />
             <span><b className="text-gray-900">{du.venues?.name}</b> · {du.courts?.name}{du.venues?.address ? <><br /><span className="text-gray-500">{du.venues.address}{du.venues.city ? `, ${du.venues.city}` : ''}</span></> : null}</span>
           </p>
           <p className="flex items-center gap-3"><Clock className="w-5 h-5 text-gray-400" />
-            <span className="capitalize">{formatSessionDate(session.starts_at.substring(0, 10))}</span> · {session.starts_at.substring(11, 16)}–{session.ends_at.substring(11, 16)}
+            <span className="inline-block first-letter:uppercase">{formatSessionDate(session.starts_at.substring(0, 10))}</span> · {session.starts_at.substring(11, 16)}–{session.ends_at.substring(11, 16)}
           </p>
           {du.description && <p className="pt-2 border-t border-gray-100 whitespace-pre-line text-gray-600">{du.description}</p>}
+          </div>
         </div>
 
         {/* Quem já entrou */}
@@ -278,7 +282,7 @@ export default function DayUsePage() {
           ) : (
             <>
               <div className="flex items-baseline justify-between mb-2 text-sm">
-                <span className="text-gray-500">{formatBRL(Number(du.price))} + taxa {formatBRL(fee)}</span>
+                <span className="text-gray-500 flex items-center gap-2 flex-wrap"><SportTag sport={du.sport_type} />{formatBRL(Number(du.price))} + taxa {formatBRL(fee)}</span>
                 <span className="text-lg font-bold text-gray-900">{formatBRL(total)}</span>
               </div>
               <p className="text-xs text-gray-500 mb-2">

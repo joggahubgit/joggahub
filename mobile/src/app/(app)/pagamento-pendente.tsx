@@ -6,15 +6,19 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportStrip } from '@/components/SportTag';
 import { wallDateTimeLabel } from '@/lib/shared';
-import { ScheduledStatusBanner, fetchMyScheduledPayments, type MyScheduledPayment } from '@/features/payments/scheduled';
+import { ScheduledStatusBanner, fetchMyScheduledPayments, fetchSportsOf, type MyScheduledPayment } from '@/features/payments/scheduled';
 
 export default function PendingPaymentsScreen() {
   const [items, setItems] = useState<MyScheduledPayment[] | null>(null);
+  const [sports, setSports] = useState<Record<string, string>>({}); // por id da partida ou do curso
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async () => {
     const all = await fetchMyScheduledPayments();
-    setItems(all.filter(p => p.status === 'failed'));
+    const mine = all.filter(p => p.status === 'failed');
+    setItems(mine);
+    setSports(await fetchSportsOf(mine));
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -40,10 +44,13 @@ export default function PendingPaymentsScreen() {
           </View>
         )}
         {items?.map(p => (
-          <View key={p.id} className="bg-white rounded-2xl border border-gray-200 p-5 gap-3">
+          <View key={p.id} className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            {!!sports[p.game_id ?? p.class_id ?? ''] && <SportStrip sport={sports[p.game_id ?? p.class_id ?? '']} large />}
+            <View className="p-5 gap-3">
             <Text className="font-semibold text-gray-900">{p.description}</Text>
             <Text className="text-sm text-gray-600">Início: <Text className="text-sm font-bold text-gray-900">{wallDateTimeLabel(p.starts_at)}</Text></Text>
             <ScheduledStatusBanner payment={p} />
+            </View>
           </View>
         ))}
       </ScrollView>

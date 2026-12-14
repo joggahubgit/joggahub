@@ -7,6 +7,7 @@ import { isFriendly, teamSportLabel, teamSportName } from '@/app/lib/gameConfig'
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
 import { GameTypeTag } from './GameTypePicker';
+import { SportTag } from './SportTag';
 
 interface Props {
   userId: string;
@@ -364,11 +365,16 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
               <div
                 key={m.gameId}
                 onClick={() => navigate(`/open-game/${m.gameId}`)}
-                className="relative flex-shrink-0 w-[280px] snap-start rounded-2xl border border-gray-200 bg-white p-3 flex items-stretch gap-3 cursor-pointer hover:border-violet-200 transition-colors"
+                className="relative flex-shrink-0 w-[280px] snap-start rounded-2xl border border-gray-200 bg-white p-3 cursor-pointer hover:border-violet-200 transition-colors"
               >
                 {m.status === 'pending' && (
                   <span className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-red-500 border-2 border-white" />
                 )}
+                <div className="flex items-center gap-1.5 mb-3">
+                  <SportTag sport={sport} />
+                  <GameTypeTag gameType={m.friendly ? 'casual' : 'competitive'} />
+                </div>
+                <div className="flex items-stretch gap-3">
                 <div className="grid grid-cols-2 gap-x-2 gap-y-2 flex-shrink-0">
                   <PlayerCell person={me} />
                   <PlayerCell person={m.teammate} />
@@ -393,7 +399,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
                     )}
                   </div>
                   <p className="text-xs text-gray-500 truncate">{m.venueName}</p>
-                  {m.friendly && <div className="mt-1"><GameTypeTag gameType="casual" /></div>}
+                </div>
                 </div>
               </div>
             ))}

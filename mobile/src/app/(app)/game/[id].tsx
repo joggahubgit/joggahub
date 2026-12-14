@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Calendar, CheckCircle, Clock, Copy, Crown, Lock, MapPin, MessageCircle, Search, Share2, Shield, Trash2, X, Zap } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { SportStrip } from '@/components/SportTag';
 import { GameTypeTag } from '@/components/GameType';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -21,14 +22,9 @@ import { ScheduledHoldNotice, ScheduledStatusBanner, useMyScheduledPayment } fro
 import { getEnv } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 import { confirmAction } from '@/lib/confirm';
-import { formatBRL, gameTypeLabel, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS } from '@/lib/shared';
+import { formatBRL, gameTypeLabel, hasTeams, PLAYER_CANCEL_CUTOFF_HOURS, sportLabel } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal', tennis: 'Tênis', padel: 'Padel',
-  basketball: 'Basquete', volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
-const sportLabel = (s: string) => SPORT_LABELS[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 const formatDate = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -161,7 +157,7 @@ export default function OpenGamePage() {
   const status = g.status;
   const spotsLeft = g.maxPlayers - g.currentPlayers;
   const players = g.players.map(p => ({ ...p, isCurrentUser: p.id === userId }));
-  const display = { courtName: g.courtName, venueName: g.venueName, date, time, endTime };
+  const display = { courtName: g.courtName, venueName: g.venueName, date, time, endTime, courtSport: g.sport, gameType: g.gameType };
 
   /** Paid join (open game, or private split game): hold the player's share. */
   const payToJoin = async (team: 'a' | 'b') => {
@@ -453,11 +449,12 @@ export default function OpenGamePage() {
         )}
 
         {/* Match info card */}
-        <View className="mx-5 mt-4 border border-gray-200 rounded-2xl p-5">
+        <View className="mx-5 mt-4 border border-gray-200 rounded-2xl overflow-hidden">
+          <SportStrip sport={g.sport} large />
+          <View className="p-5">
           <View className="pb-4 border-b border-gray-100">
-            <Text className="text-2xl font-bold text-gray-900">{sportLabel(g.sport)}</Text>
             {!!date && (
-              <Text className="text-sm text-gray-500 mt-1">
+              <Text className="text-lg font-bold text-gray-900">
                 {formatDate(date).replace(/^./, c => c.toUpperCase())}
                 {time ? `, ${time}` : ''}
                 {endTime ? ` – ${endTime}` : ''}
@@ -484,6 +481,7 @@ export default function OpenGamePage() {
                 </>
               )}
             </View>
+          </View>
           </View>
         </View>
 
@@ -721,7 +719,10 @@ export default function OpenGamePage() {
       {/* Join */}
       <BottomSheet visible={showJoin} onClose={() => setShowJoin(false)}>
         <Text className="font-bold text-gray-900 text-xl mb-1">Entrar na partida</Text>
-        <Text className="text-sm text-gray-500 mb-6">{g.courtName && g.venueName ? `${sportLabel(g.sport)} · ${g.venueName}` : 'Partida Aberta'}</Text>
+        <Text className="text-sm text-gray-500 mb-6">{g.courtName && g.venueName ? `${g.venueName} · ${g.courtName}` : 'Partida Aberta'}</Text>
+        <View className="rounded-2xl overflow-hidden mb-3">
+          <SportStrip sport={g.sport} large right={<GameTypeTag gameType={g.gameType} />} />
+        </View>
         <View className="bg-gray-50 rounded-2xl p-4 gap-3 mb-6">
           {[
             ['Data', date ? formatDate(date).replace(/^./, c => c.toUpperCase()) : '—'],

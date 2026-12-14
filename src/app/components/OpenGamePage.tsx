@@ -7,23 +7,14 @@ import ScheduledHoldNotice from './payments/ScheduledHoldNotice';
 import ScheduledStatusBanner, { useMyScheduledPayment } from './payments/ScheduledStatusBanner';
 import {
   CAPTURE_CUTOFF_HOURS, GAME_TYPE_HINT, PLAYER_CANCEL_CUTOFF_HOURS, gameTypeLabel, getMinPlayersForSport, hasTeams, isFriendly,
-  gameSport,
+  gameSport, sportLabel,
 } from '@/app/lib/gameConfig';
 import { GameTypeTag } from './GameTypePicker';
+import { SportStrip } from './SportTag';
 import GameResultSubmit from './GameResultSubmit';
 import BottomNav from './BottomNav';
 import { wallMs, wallNowMs } from '@/app/lib/wallClock';
 import { formatBRL } from '@/app/lib/classSchedule';
-
-const SPORT_LABELS: Record<string, string> = {
-  football: 'Society', society: 'Society', futsal: 'Futsal',
-  tennis: 'Tênis', padel: 'Padel', basketball: 'Basquete',
-  volleyball: 'Vôlei', beach_tennis: 'Beach Tennis', futevolei: 'Futevôlei',
-};
-
-function sportLabel(s: string) {
-  return SPORT_LABELS[s] ?? s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 function formatDate(iso: string) {
   const d = new Date(iso + 'T00:00:00');
@@ -627,12 +618,13 @@ export default function OpenGamePage() {
         )}
 
         {/* Match info card */}
-        <div className="mx-5 mt-4 border border-gray-200 rounded-2xl p-5">
+        <div className="mx-5 mt-4 border border-gray-200 rounded-2xl overflow-hidden">
+          {courtSport && <SportStrip sport={courtSport} large />}
+          <div className="p-5">
           <div className="flex items-start gap-3 pb-4 border-b border-gray-100">
             <div className="flex-1">
-              <h2 className="text-2xl font-bold text-gray-900">{sportLabel(courtSport)}</h2>
               {date && (
-                <p className="text-sm text-gray-500 mt-1 capitalize">
+                <p className="text-lg font-bold text-gray-900 first-letter:uppercase">
                   {formatDate(date)}{time ? `, ${time}` : ''}{endTime ? ` – ${endTime}` : ''}
                 </p>
               )}
@@ -660,6 +652,7 @@ export default function OpenGamePage() {
                 <p className="text-sm font-bold text-gray-900">R$ {pricePerPlayer}</p>
               </div>
             )}
+          </div>
           </div>
         </div>
 
@@ -1150,14 +1143,15 @@ export default function OpenGamePage() {
             <div className="w-10 h-1 bg-gray-300 rounded-full mx-auto mb-5" />
             <h3 className="font-bold text-gray-900 text-xl mb-1">Entrar na partida</h3>
             <p className="text-sm text-gray-500 mb-6">
-              {courtName && venueName ? `${sportLabel(courtSport)} · ${venueName}` : 'Partida Aberta'}
+              {courtName && venueName ? `${venueName} · ${courtName}` : 'Partida Aberta'}
             </p>
 
             {/* Summary */}
+            {courtSport && <div className="rounded-2xl overflow-hidden mb-3"><SportStrip sport={courtSport} large right={<GameTypeTag gameType={gameType} />} /></div>}
             <div className="bg-gray-50 rounded-2xl p-4 space-y-3 mb-6">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500">Data</span>
-                <span className="font-semibold text-gray-900 capitalize">{date ? formatDate(date) : '—'}</span>
+                <span className="font-semibold text-gray-900 inline-block first-letter:uppercase">{date ? formatDate(date) : '—'}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500">Horário</span>

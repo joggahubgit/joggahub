@@ -8,6 +8,8 @@ import { AlertTriangle, ArrowLeft, CheckCircle, CreditCard, Loader2 } from 'luci
 import { supabase } from '@/lib/supabase';
 import BottomNav from '../BottomNav';
 import { formatBRL, wallDateTimeLabel } from '../../lib/classSchedule';
+import { fetchSportsOf } from '../../lib/gameSummary';
+import { SportStrip } from '../SportTag';
 
 export interface MyScheduledPayment {
   id: string; kind: string; player_id: string | null; game_id: string | null; class_id: string | null;
@@ -37,6 +39,7 @@ export default function PendingPaymentPage() {
   const sessionId = params.get('session_id');
   const navigate = useNavigate();
   const [items, setItems] = useState<MyScheduledPayment[] | null>(null);
+  const [sports, setSports] = useState<Record<string, string>>({}); // por id da partida ou da aula
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState<Done | null>(null);
@@ -46,7 +49,9 @@ export default function PendingPaymentPage() {
   const load = useCallback(async () => {
     const { data } = await supabase.rpc('my_scheduled_payments');
     const all = (data ?? []) as MyScheduledPayment[];
-    setItems(id ? all.filter(p => p.id === id) : all.filter(p => p.status === 'failed'));
+    const mine = id ? all.filter(p => p.id === id) : all.filter(p => p.status === 'failed');
+    setItems(mine);
+    setSports(await fetchSportsOf(mine));
   }, [id]);
 
   useEffect(() => { if (!sessionId) load(); }, [load, sessionId]);
@@ -138,7 +143,9 @@ export default function PendingPaymentPage() {
         )}
 
         {!confirming && !done && items?.map(p => (
-          <div key={p.id} className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
+          <div key={p.id} className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            {sports[p.game_id ?? p.class_id ?? ''] && <SportStrip sport={sports[p.game_id ?? p.class_id ?? '']} large />}
+            <div className="p-5 space-y-3">
             <p className="font-semibold text-gray-900">{p.description}</p>
             <p className="text-sm text-gray-600">Início: <b className="text-gray-900">{wallDateTimeLabel(p.starts_at)}</b></p>
             {p.status === 'failed' ? (
@@ -155,6 +162,7 @@ export default function PendingPaymentPage() {
             ) : (
               <p className="text-sm text-gray-600">Cartão salvo. Vamos reservar <b className="text-gray-900">{formatBRL(Number(p.amount))}</b> no seu cartão em <b className="text-gray-900">{wallDateTimeLabel(p.hold_at)}</b>. Nada foi cobrado ainda.</p>
             )}
+            </div>
           </div>
         ))}
       </div>

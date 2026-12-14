@@ -4,7 +4,8 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronRight, GraduationCap, MapPin, Users } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
-import { classLevelLabel, formatBRL, wallDate, wallTime } from '@/lib/shared';
+import { DateTile, SportStrip, SportTag } from '@/components/SportTag';
+import { classLevelLabel, formatBRL, wallTime } from '@/lib/shared';
 import { fetchMyClasses, fmtShort, todayStr, type ClassCard, type UpcomingClass } from './api';
 import palette from '../../../tailwind.palette';
 
@@ -18,17 +19,16 @@ export function ClassListCard({ c, enrolled }: { c: ClassCard; enrolled?: boolea
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/aulas/[id]', params: { id: c.id } })}
-      className="bg-white rounded-2xl border border-gray-200 p-4 active:bg-gray-50"
+      className="bg-white rounded-2xl border border-gray-200 overflow-hidden active:bg-gray-50"
     >
-      <View className="flex-row items-start justify-between gap-3">
-        <View className="flex-1">
-          <Text className="font-bold text-gray-900 text-base">{c.title}</Text>
-          <Text className="text-sm text-gray-500">Prof. {c.coach_name} · {classLevelLabel(c.level)}</Text>
-        </View>
+      <SportStrip sport={c.sport_type} right={
         <View className={`px-2 py-1 rounded-full ${badge.bg}`}>
           <Text className={`text-[11px] font-semibold ${badge.fg}`}>{badge.label}</Text>
         </View>
-      </View>
+      } />
+      <View className="p-4">
+      <Text className="font-bold text-gray-900 text-base">{c.title}</Text>
+      <Text className="text-sm text-gray-500">Prof. {c.coach_name} · {classLevelLabel(c.level)}</Text>
       <View className="mt-3 gap-1.5">
         <View className="flex-row items-center gap-2">
           <MapPin size={16} color={palette.gray['400']} />
@@ -48,6 +48,7 @@ export function ClassListCard({ c, enrolled }: { c: ClassCard; enrolled?: boolea
       <Text className="mt-3 text-lg font-bold text-violet-600">
         {formatBRL(Number(c.price))} <Text className="text-xs font-normal text-gray-400">o curso todo</Text>
       </Text>
+      </View>
     </Pressable>
   );
 }
@@ -59,18 +60,18 @@ export function UpcomingClassCard({ item }: { item: UpcomingClass }) {
       onPress={() => router.push({ pathname: '/aulas/[id]', params: { id: item.classId } })}
       className="w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden"
     >
-      <View className="h-1.5 bg-amber-500 w-full" />
+      <SportStrip sport={item.sport} right={
+        <View className="px-2 py-1 rounded-full bg-amber-100">
+          <Text className="text-[11px] font-bold text-amber-700">Aula {item.lessonNumber}/{item.lessonCount}</Text>
+        </View>
+      } />
       <View className="p-4 gap-3">
-        <View className="flex-row items-start justify-between">
+        <View className="flex-row gap-3">
+          <DateTile iso={item.startsAt} />
           <View className="flex-1">
-            <Text className="text-sm font-bold text-gray-900">
-              {wallDate(item.startsAt)} · {wallTime(item.startsAt)} – {wallTime(item.endsAt)}
-            </Text>
-            <Text className="text-sm font-semibold text-gray-700" numberOfLines={1}>{item.title}</Text>
-            <Text className="text-xs text-gray-400" numberOfLines={1}>{item.venueName} · {item.courtName}</Text>
-          </View>
-          <View className="px-2 py-1 rounded-full bg-amber-100 ml-2">
-            <Text className="text-[11px] font-bold text-amber-700">Aula {item.lessonNumber}/{item.lessonCount}</Text>
+            <Text className="font-bold text-gray-900 text-base" numberOfLines={1}>{item.title}</Text>
+            <Text className="text-sm text-gray-500" numberOfLines={1}>{item.venueName} · {item.courtName}</Text>
+            <Text className="mt-1 text-sm text-gray-600">{wallTime(item.startsAt)} – {wallTime(item.endsAt)}</Text>
           </View>
         </View>
         <View className="flex-row items-center justify-between pt-1 border-t border-gray-100">
@@ -117,7 +118,8 @@ export function MyClassesSection({ userId, className }: { userId: string; classN
                 <Text className="text-xs text-gray-500" numberOfLines={1}>
                   {c.venues?.name} · {c.lesson_count} aulas · {fmtShort(c.start_date)} a {fmtShort(c.end_date)}
                 </Text>
-                <View className="flex-row items-center gap-2 mt-1.5">
+                <View className="flex-row flex-wrap items-center gap-2 mt-1.5">
+                  <SportTag sport={c.sport_type} />
                   <View className={`px-2 py-0.5 rounded-full ${tone[0]}`}>
                     <Text className={`text-[11px] font-bold ${tone[1]}`}>{badge}</Text>
                   </View>

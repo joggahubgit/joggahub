@@ -8,6 +8,7 @@ import { CLASSES_ENABLED } from '../../lib/features';
 import { formatBRL } from '../../lib/classSchedule';
 import { ACTIVE_SPORTS } from '../../lib/gameConfig';
 import { wallDate, wallTime } from '../../lib/wallClock';
+import { SportStrip } from '../SportTag';
 
 export interface DayUseCard {
   id: string;
@@ -73,14 +74,13 @@ export function DayUseListCard({ d, compact }: { d: DayUseCard; compact?: boolea
   const left = d.capacity - d.enrolled;
   return (
     <div onClick={() => navigate(`/day-use/${d.id}`)}
-      className={`bg-white border border-sky-200 cursor-pointer hover:shadow-lg transition-shadow ${compact ? 'rounded-xl p-4' : 'rounded-2xl p-5'}`}>
+      className={`bg-white border border-sky-200 cursor-pointer hover:shadow-lg transition-shadow overflow-hidden ${compact ? 'rounded-xl' : 'rounded-2xl'}`}>
+      <SportStrip sport={d.sport} right={<span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-700"><Sun className="w-3.5 h-3.5" />Day use</span>} />
+      <div className="p-4">
       <div className="flex items-start justify-between mb-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-sky-600 flex items-center gap-1 mb-0.5">
-            <Sun className="w-3.5 h-3.5" />Partida aberta · Day use
-          </p>
           <p className="font-bold text-gray-900 truncate">{d.venueName}</p>
-          <p className="text-sm text-gray-500 truncate">{d.courtName}{SPORT_LABELS[d.sport] ? ` · ${SPORT_LABELS[d.sport]}` : ''}</p>
+          <p className="text-sm text-gray-500 truncate">{d.courtName}</p>
         </div>
         <div className="text-right flex-shrink-0 ml-2">
           <p className="text-xl font-bold text-sky-600">{formatBRL(d.price)}</p>
@@ -107,6 +107,7 @@ export function DayUseListCard({ d, compact }: { d: DayUseCard; compact?: boolea
         {Array.from({ length: d.capacity }).map((_, i) => (
           <div key={i} className={`flex-1 h-1.5 rounded-full ${i < d.enrolled ? 'bg-sky-500' : 'bg-gray-200'}`} />
         ))}
+      </div>
       </div>
     </div>
   );

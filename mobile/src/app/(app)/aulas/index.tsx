@@ -8,7 +8,7 @@ import { VioletHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchMyActiveClassIds, fetchOpenClasses, type ClassCard } from '@/features/classes/api';
 import { ClassListCard } from '@/features/classes/components';
-import { normalizeText } from '@/lib/shared';
+import { normalizeText, sportLabel } from '@/lib/shared';
 import palette from '../../../../tailwind.palette';
 
 export default function ClassesScreen() {
@@ -23,7 +23,7 @@ export default function ClassesScreen() {
   const visible = useMemo(() => {
     const term = normalizeText(query);
     const list = (q.data ?? []).filter(
-      c => !term || normalizeText(`${c.title} ${c.coach_name} ${c.venues?.name ?? ''} ${c.venues?.city ?? ''}`).includes(term),
+      c => !term || normalizeText(`${c.title} ${sportLabel(c.sport_type)} ${c.coach_name} ${c.venues?.name ?? ''} ${c.venues?.city ?? ''}`).includes(term),
     );
     const local = (c: ClassCard) => (myCity && normalizeText(c.venues?.city ?? '').startsWith(myCity) ? 0 : 1);
     return [...list].sort((a, b) => local(a) - local(b) || a.start_date.localeCompare(b.start_date));
@@ -38,7 +38,7 @@ export default function ClassesScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Buscar curso, professor, clube ou cidade"
+            placeholder="Buscar curso, modalidade, professor ou clube"
             placeholderTextColor={palette.gray['400']}
             className="flex-1 text-gray-700 text-sm p-0"
             style={{ fontFamily: 'Inter_400Regular' }}

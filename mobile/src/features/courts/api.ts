@@ -199,6 +199,7 @@ export interface OpenGameAtSlot {
   id: string;
   maxPlayers: number;
   currentPlayers: number;
+  sport: string | null;
 }
 
 /** Open games on a date keyed by slot id, for the "Jogos Abertos" tab (mirrors CourtDetails). */
@@ -206,7 +207,7 @@ export async function fetchOpenGamesBySlot(courtIds: string[], date: string): Pr
   if (!courtIds.length) return {};
   const { data, error } = await supabase
     .from('games')
-    .select('id, slot_id, max_players, current_players')
+    .select('id, slot_id, max_players, current_players, sport_type')
     .in('court_id', courtIds)
     .eq('is_open', true)
     .gte('scheduled_at', `${date}T00:00:00`)
@@ -214,7 +215,7 @@ export async function fetchOpenGamesBySlot(courtIds: string[], date: string): Pr
   if (error) throw error;
   const bySlot: Record<string, OpenGameAtSlot> = {};
   for (const g of data ?? []) {
-    if (g.slot_id) bySlot[g.slot_id] = { id: g.id, maxPlayers: g.max_players ?? 0, currentPlayers: g.current_players ?? 0 };
+    if (g.slot_id) bySlot[g.slot_id] = { id: g.id, maxPlayers: g.max_players ?? 0, currentPlayers: g.current_players ?? 0, sport: g.sport_type };
   }
   return bySlot;
 }

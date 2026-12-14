@@ -7,6 +7,7 @@ import { PROVISIONAL_MATCHES_THRESHOLD, matchesToRanking, matchesToRankingText }
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
 import { isFriendly, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { GameTypeTag } from './GameTypePicker';
+import { SportTag } from './SportTag';
 import { SportTabs } from './SportTabs';
 import ComingSoonBanner from './ComingSoonBanner';
 import BottomNav from './BottomNav';
@@ -344,10 +345,15 @@ export default function Community() {
           ) : (
             feedItems.map(item => (
               <div key={item.id} className="bg-white rounded-xl border border-gray-200 p-4">
-                <p className="text-xs text-gray-400 flex items-center gap-1 mb-3">
+                {(item.sport || item.friendly) && (
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <SportTag sport={item.sport} />
+                    {item.friendly && <GameTypeTag gameType="casual" />}
+                  </div>
+                )}
+                <p className="text-xs text-gray-500 flex items-center gap-1 mb-3">
                   <MapPin className="w-3.5 h-3.5" />
-                  {item.sport ? `${teamSportLabel(item.sport)} · ` : ''}{item.venueName}{item.date ? ` · ${formatFeedDate(item.date)}` : ''}
-                  {item.friendly && <GameTypeTag gameType="casual" />}
+                  {item.venueName}{item.date ? ` · ${formatFeedDate(item.date)}` : ''}
                 </p>
                 <div className="flex items-center gap-3">
                   <div className={`flex-1 rounded-lg p-3 ${item.winningTeam === 'a' ? 'bg-green-50 border border-green-200' : 'bg-gray-50 border border-gray-100'}`}>
