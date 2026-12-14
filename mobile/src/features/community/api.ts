@@ -54,7 +54,7 @@ export async function fetchMyVenues(userId: string, sport: string): Promise<Venu
   return Object.values(byId);
 }
 
-/** Ranking of players with 10+ confirmed matches who played at a club. */
+/** Ranking of players with enough confirmed matches (PROVISIONAL_MATCHES_THRESHOLD) who played at a club. */
 export async function fetchClubRankings(venueId: string, sport: string): Promise<RankingRow[]> {
   const { data: games } = await supabase.from('games').select('id, courts(venue_id)').eq('sport_type', sport).eq('game_type', 'competitive');
   const gameIds = ((games ?? []) as any[]).filter(g => g.courts?.venue_id === venueId).map(g => g.id);

@@ -25,7 +25,7 @@ export const FUTEVOLEI_LEVELS: FutevoleiLevelOption[] = [
  * Below this many confirmed competitive matches, the rating is still
  * "provisório" (badge) and the player is not in any ranking.
  */
-export const PROVISIONAL_MATCHES_THRESHOLD = 10;
+export const PROVISIONAL_MATCHES_THRESHOLD = 3;
 
 /** Competitive matches still missing to enter the rankings (0 = already in). */
 export const matchesToRanking = (matchesPlayed: number): number =>

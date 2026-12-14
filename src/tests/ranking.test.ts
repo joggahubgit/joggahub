@@ -3,10 +3,10 @@ import { matchesToRanking, matchesToRankingText } from '../app/lib/futevoleiLeve
 import { nextQuizSport } from '../app/lib/futevoleiQuiz';
 
 describe('entering the ranking', () => {
-  it('needs 10 competitive matches', () => {
-    expect(matchesToRanking(0)).toBe(10);
-    expect(matchesToRanking(9)).toBe(1);
-    expect(matchesToRanking(10)).toBe(0);
+  it('needs 3 competitive matches', () => {
+    expect(matchesToRanking(0)).toBe(3);
+    expect(matchesToRanking(2)).toBe(1);
+    expect(matchesToRanking(3)).toBe(0);
     expect(matchesToRanking(33)).toBe(0);
   });
 
