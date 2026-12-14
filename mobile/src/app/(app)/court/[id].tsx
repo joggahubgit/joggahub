@@ -2,8 +2,8 @@
 // Deviations: Share works (it has no handler on the web); the favourite (heart)
 // button is omitted because favourites don't exist; "Ver revisão" / "Revisar
 // partida" open the website until the payment phase ships booking in the app.
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Share, View, type ScrollViewInstance } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -104,6 +104,9 @@ function SlotCell({ children }: { children: React.ReactNode }) {
 export default function CourtDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const weekDays = useMemo(() => nextDays(14), []);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // The review panel is the last thing on both tabs, so the end of the page is the panel
+  const showReviewPanel = () => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
   const [activeTab, setActiveTab] = useState<TabType>('book');
   const [imageIndex, setImageIndex] = useState(0);
   const [selectedDate, setSelectedDate] = useState(weekDays[1].date);
@@ -228,6 +231,7 @@ export default function CourtDetails() {
       endTime: slot.endTime[duration],
       price,
     });
+    showReviewPanel();
   };
 
   const share = () =>
@@ -237,6 +241,7 @@ export default function CourtDetails() {
   return (
     <View className="flex-1 bg-gray-50">
       <ScrollView
+        ref={scrollRef}
         contentContainerClassName="pb-6"
         stickyHeaderIndices={[2]}
         refreshControl={
@@ -617,12 +622,14 @@ export default function CourtDetails() {
                               <Pressable
                                 onPress={() => {
                                   if (game && !isFull) router.push({ pathname: '/game/[id]', params: { id: game.id } });
-                                  else if (!game && available && price != null)
+                                  else if (!game && available && price != null) {
                                     setSelectedOpenSlot(
                                       isSelected
                                         ? null
                                         : { slotId: slot.id, courtId: c.id, courtName: c.name, time: slot.time, endTime: slot.endTime[duration], price },
                                     );
+                                    if (!isSelected) showReviewPanel();
+                                  }
                                 }}
                                 disabled={(!available && !game) || isFull}
                                 accessibilityRole="button"

@@ -82,6 +82,7 @@ const CourtDetails: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState(weekDays[1].date);
   const weekScrollRef = useRef<HTMLDivElement>(null);
   const slotPanelRef = useRef<HTMLDivElement>(null);
+  const openSlotPanelRef = useRef<HTMLDivElement>(null);
   const fetchSlotsRef = useRef(fetchSlots);
 
   // Venue + primary court info (for header/home tab)
@@ -874,6 +875,7 @@ const CourtDetails: React.FC = () => {
                                     price: slotPrice,
                                     isDynamic: slot.isDynamic,
                                   });
+                                  if (!isSelected) setTimeout(() => openSlotPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
                                 }
                               }}
                               disabled={(!slotAvailable && !game) || !!isFull}
@@ -919,7 +921,7 @@ const CourtDetails: React.FC = () => {
 
             {/* Create open game panel */}
             {selectedOpenSlot && (
-              <div className="bg-white rounded-2xl shadow-sm border-2 border-gray-900 overflow-hidden">
+              <div ref={openSlotPanelRef} className="bg-white rounded-2xl shadow-sm border-2 border-gray-900 overflow-hidden">
                 {/* Header */}
                 <div className="bg-gray-900 text-white px-5 py-4">
                   <p className="text-xs font-semibold uppercase tracking-widest opacity-60 mb-1">Nova partida aberta</p>
