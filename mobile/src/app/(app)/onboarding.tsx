@@ -1,11 +1,11 @@
 // Port of src/app/components/Onboarding.tsx (web).
-import { useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Check, ChevronRight } from 'lucide-react-native';
+import { ArrowLeft, Camera, Check, ChevronRight } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { declareInitialRating, fetchRatings, pickAvatar, updateProfile, uploadAvatar, type PickedImage } from '@/features/profile/api';
@@ -44,6 +44,8 @@ export default function Onboarding() {
   const playsFutevolei = sports.includes('futevolei');
 
   const [step, setStep] = useState(1);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  useEffect(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), [step]);
   const [saving, setSaving] = useState(false);
   const [cityValid, setCityValid] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -68,6 +70,10 @@ export default function Onboarding() {
 
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v]);
   const canAdvance = step === 1 ? !!name.trim() && cityValid : step === 2 ? sports.length > 0 && !!position && (!playsFutevolei || !!foot) : true;
+
+  // Once the profile is saved (only the level failed) there is nothing to go back to
+  const canGoBack = step > 1 && !saving && !levelFailed;
+  const skipStep3 = step === 3 && !days.length && !periods.length;
 
   async function saveProfile() {
     let avatar_url = profile?.avatar_url ?? null;
@@ -141,10 +147,20 @@ export default function Onboarding() {
   return (
     <View className="flex-1 bg-white">
       <SafeAreaView edges={['top']} className="bg-violet-600">
-        <View className="bg-violet-600 px-6 pt-6 pb-6">
-          <Text className="text-sm font-medium text-violet-200 mb-3">
-            Passo {step} de {TOTAL}
-          </Text>
+        <View className="bg-violet-600 px-6 pt-4 pb-6">
+          <View className="h-6 flex-row items-center justify-between mb-4">
+            {canGoBack ? (
+              <Pressable onPress={() => setStep(s => s - 1)} accessibilityRole="button" hitSlop={10} className="flex-row items-center gap-2">
+                <ArrowLeft size={20} color="#ffffff" />
+                <Text className="text-white text-base font-medium">Voltar</Text>
+              </Pressable>
+            ) : (
+              <View />
+            )}
+            <Text className="text-sm font-medium text-violet-200">
+              Passo {step} de {TOTAL}
+            </Text>
+          </View>
           <View className="flex-row gap-1.5">
             {Array.from({ length: TOTAL }).map((_, i) => (
               <View key={i} className={`h-1.5 flex-1 rounded-full ${i < step ? 'bg-white' : 'bg-violet-400'}`} />
@@ -154,7 +170,7 @@ export default function Onboarding() {
       </SafeAreaView>
 
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerClassName="flex-grow px-6 py-8" keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scrollRef} contentContainerClassName="flex-grow px-6 py-8" keyboardShouldPersistTaps="handled">
           {step === 1 && (
             <View className="gap-6 flex-1">
               <View>
@@ -261,7 +277,7 @@ export default function Onboarding() {
             <View className="gap-6 flex-1">
               <View>
                 <Text className="text-2xl font-bold text-gray-900">Quando você joga?</Text>
-                <Text className="text-base text-gray-500 mt-1">Vamos te conectar com jogadores com a mesma agenda</Text>
+                <Text className="text-base text-gray-500 mt-1">Opcional. Vamos te conectar com jogadores com a mesma agenda</Text>
               </View>
               <View>
                 <Text className="text-sm font-semibold text-gray-700 mb-3">Dias da semana</Text>
@@ -350,12 +366,12 @@ export default function Onboarding() {
               <>
                 <Check size={20} color={!canAdvance ? palette.gray['400'] : '#ffffff'} />
                 <Text className={`font-bold text-base ${!canAdvance ? 'text-gray-400' : 'text-white'}`}>
-                  {step === 4 && !quizDone ? (anyQuizDone ? `Pular ${teamSportName(quizSport)} e finalizar` : 'Pular e finalizar') : 'Finalizar'}
+                  {step === 4 && !quizDone ? (anyQuizDone ? `Pular ${teamSportName(quizSport)} e finalizar` : 'Pular e finalizar') : skipStep3 ? 'Pular e finalizar' : 'Finalizar'}
                 </Text>
               </>
             ) : (
               <>
-                <Text className={`font-bold text-base ${!canAdvance ? 'text-gray-400' : 'text-white'}`}>Continuar</Text>
+                <Text className={`font-bold text-base ${!canAdvance ? 'text-gray-400' : 'text-white'}`}>{skipStep3 ? 'Pular por agora' : 'Continuar'}</Text>
                 <ChevronRight size={20} color={!canAdvance ? palette.gray['400'] : '#ffffff'} />
               </>
             )}

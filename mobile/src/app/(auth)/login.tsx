@@ -7,30 +7,44 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, CheckCircle, Mail } from 'lucide-react-native';
+import { ArrowLeft, CheckCircle, Eye, EyeOff, Mail } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { authErrorMessage } from '@/features/auth/authErrors';
+import { authErrorMessage } from '@/lib/shared';
 import { supabase } from '@/lib/supabase';
 import { getEnv } from '@/lib/env';
 import palette from '../../../tailwind.palette';
 
 function Field(props: React.ComponentProps<typeof TextInput> & { label: string; inputRef?: React.Ref<TextInputInstance> }) {
-  const { label, inputRef, ...rest } = props;
+  const { label, inputRef, secureTextEntry, ...rest } = props;
   const [focused, setFocused] = useState(false);
+  const [visible, setVisible] = useState(false);
   return (
     <View>
       <Text className="text-sm font-medium text-gray-700 mb-2">{label}</Text>
-      <TextInput
-        ref={inputRef}
-        accessibilityLabel={label}
-        placeholderTextColor={palette.gray['400']}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        className={`w-full px-4 py-3 border-2 rounded-xl text-base text-gray-900 ${focused ? 'border-violet-600' : 'border-gray-200'}`}
-        style={{ fontFamily: 'Inter_400Regular' }}
-        {...rest}
-      />
+      <View>
+        <TextInput
+          ref={inputRef}
+          accessibilityLabel={label}
+          placeholderTextColor={palette.gray['400']}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          className={`w-full ${secureTextEntry ? 'pl-4 pr-12' : 'px-4'} py-3 border-2 rounded-xl text-base text-gray-900 ${focused ? 'border-violet-600' : 'border-gray-200'}`}
+          style={{ fontFamily: 'Inter_400Regular' }}
+          {...rest}
+          secureTextEntry={secureTextEntry && !visible}
+        />
+        {secureTextEntry && (
+          <Pressable
+            onPress={() => setVisible(v => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={visible ? 'Esconder senha' : 'Mostrar senha'}
+            className="absolute right-0 top-0 bottom-0 px-4 justify-center"
+          >
+            {visible ? <EyeOff size={20} color={palette.gray['400']} /> : <Eye size={20} color={palette.gray['400']} />}
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -104,6 +118,11 @@ export default function Login() {
     setError('');
   };
 
+  const leaveSignUp = () => {
+    setIsSignUp(false);
+    setError('');
+  };
+
   if (pendingConfirmation) {
     return (
       <SafeAreaView className="flex-1 bg-white">
@@ -147,7 +166,7 @@ export default function Login() {
       <SafeAreaView edges={['top']} className="bg-violet-600">
         <View className="bg-violet-600 px-6 py-4">
           <Pressable
-            onPress={() => (forgot ? leaveForgot() : router.canGoBack() ? router.back() : router.replace('/welcome'))}
+            onPress={() => (forgot ? leaveForgot() : isSignUp ? leaveSignUp() : router.canGoBack() ? router.back() : router.replace('/welcome'))}
             className="flex-row items-center gap-2 self-start"
             accessibilityRole="button"
             hitSlop={10}
@@ -217,31 +236,11 @@ export default function Login() {
             <View className="bg-violet-100 rounded-full p-4 mb-4">
               <Image source={require('../../../assets/logo.png')} style={{ width: 40, height: 40 }} contentFit="contain" />
             </View>
-            <Text className="text-2xl font-bold text-gray-900">Bem-vindo ao JoggaHub</Text>
-            <Text className="text-base text-gray-600 mt-2">Entre ou crie sua conta</Text>
+            <Text className="text-2xl font-bold text-gray-900">{isSignUp ? 'Crie sua conta' : 'Bem-vindo ao JoggaHub'}</Text>
+            <Text className="text-base text-gray-600 mt-2">{isSignUp ? 'Preencha seus dados para começar' : 'Entre na sua conta'}</Text>
           </View>
 
           <View className="gap-4">
-            {/* Web uses mb-4 inside space-y-4 (margins collapse to 16px); here gap-4 already gives 16px. */}
-            <View className="flex-row bg-gray-100 rounded-xl p-1">
-              {[false, true].map(signUpTab => {
-                const active = isSignUp === signUpTab;
-                return (
-                  <Pressable
-                    key={String(signUpTab)}
-                    onPress={() => setIsSignUp(signUpTab)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    className={`flex-1 py-2 rounded-lg items-center ${active ? 'bg-white shadow' : ''}`}
-                  >
-                    <Text className={`font-semibold text-base ${active ? 'text-gray-900' : 'text-gray-500'}`}>
-                      {signUpTab ? 'Cadastrar' : 'Entrar'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
             {isSignUp && (
               <Field
                 label="Nome completo"
@@ -279,6 +278,7 @@ export default function Login() {
               returnKeyType="go"
               onSubmitEditing={submit}
             />
+            {isSignUp && <Text className="text-xs text-gray-500 -mt-2">Use pelo menos 6 caracteres</Text>}
             {!isSignUp && (
               <Pressable
                 onPress={() => {
@@ -310,8 +310,22 @@ export default function Login() {
               <Text className="text-white font-semibold text-base">{isSignUp ? 'Criar conta' : 'Entrar'}</Text>
             </Pressable>
 
+            <View className="flex-row items-center justify-center gap-1">
+              <Text className="text-sm text-gray-600">{isSignUp ? 'Já tem uma conta?' : 'Ainda não tem conta?'}</Text>
+              <Pressable
+                onPress={() => {
+                  setIsSignUp(v => !v);
+                  setError('');
+                }}
+                accessibilityRole="button"
+                hitSlop={12}
+              >
+                <Text className="text-sm text-violet-600 font-semibold">{isSignUp ? 'Entrar' : 'Cadastre-se'}</Text>
+              </Pressable>
+            </View>
+
             <View className="items-center mt-6">
-              <Text className="text-center text-sm text-gray-500">Ao continuar, você concorda com nossos</Text>
+              <Text className="text-center text-sm text-gray-500">{isSignUp ? 'Ao criar a conta, você concorda com nossos' : 'Ao continuar, você concorda com nossos'}</Text>
               <Text className="text-center text-sm text-gray-500">
                 <Text className="text-sm text-violet-600 underline" onPress={() => router.push('/terms')}>
                   Termos de Uso

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, ChevronRight, Camera, Loader2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Camera, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { nextQuizSport, quizRating } from '@/app/lib/futevoleiQuiz';
@@ -20,6 +20,7 @@ export default function Onboarding() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState(1);
+  useEffect(() => { window.scrollTo(0, 0); }, [step]);
   const [sports, setSports] = useState<string[]>([]);
   // The level step only asks about chosen sports without a rating yet —
   // once set, it can only go down (Profile → Ajustar nível) or move with matches
@@ -88,6 +89,10 @@ export default function Onboarding() {
     if (step === 2) return sports.length > 0 && position !== '' && (!playsFutevolei || foot !== '');
     return true; // step 3 is skippable
   }
+
+  // Once the profile is saved (only the level failed) there is nothing to go back to
+  const canGoBack = step > 1 && !saving && !levelFailed;
+  const skipStep3 = step === 3 && !days.length && !periods.length;
 
   async function handleFinish() {
     if (!user) return;
@@ -197,8 +202,14 @@ export default function Onboarding() {
   return (
     <div className="min-h-screen bg-white flex flex-col">
       {/* Progress */}
-      <div className="bg-violet-600 text-white px-6 pt-12 pb-6">
-        <div className="flex items-center justify-between mb-3">
+      <div className="bg-violet-600 text-white px-6 pt-4 pb-6">
+        <div className="h-6 flex items-center justify-between mb-4">
+          {canGoBack ? (
+            <button type="button" onClick={() => setStep(s => s - 1)} className="flex items-center gap-2">
+              <ArrowLeft className="w-5 h-5" />
+              <span>Voltar</span>
+            </button>
+          ) : <span />}
           <span className="text-sm font-medium text-violet-200">Passo {step} de {TOTAL_STEPS}</span>
         </div>
         <div className="flex gap-1.5">
@@ -361,7 +372,7 @@ export default function Onboarding() {
           <div className="flex flex-col gap-6 flex-1">
             <div>
               <h2 className="text-2xl font-bold text-gray-900">Quando você joga?</h2>
-              <p className="text-gray-500 mt-1">Vamos te conectar com jogadores com a mesma agenda</p>
+              <p className="text-gray-500 mt-1">Opcional. Vamos te conectar com jogadores com a mesma agenda</p>
             </div>
 
             {/* Days */}
@@ -459,8 +470,8 @@ export default function Onboarding() {
                 : step === TOTAL_STEPS
                   ? step === 4 && !quizDone
                     ? <><Check className="w-5 h-5" /> {anyQuizDone ? `Pular ${teamSportName(quizSport)} e finalizar` : 'Pular e finalizar'}</>
-                    : <><Check className="w-5 h-5" /> Finalizar</>
-                  : <><span>Continuar</span><ChevronRight className="w-5 h-5" /></>
+                    : <><Check className="w-5 h-5" /> {skipStep3 ? 'Pular e finalizar' : 'Finalizar'}</>
+                  : <><span>{skipStep3 ? 'Pular por agora' : 'Continuar'}</span><ChevronRight className="w-5 h-5" /></>
           }
         </button>
 

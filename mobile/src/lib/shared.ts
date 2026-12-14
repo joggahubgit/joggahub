@@ -15,3 +15,4 @@ export * from '../../../src/app/lib/emailHtml';
 export * from '../../../src/app/lib/courtPricing';
 export * from '../../../src/app/lib/openingHours';
 export * from '../../../src/app/lib/nearby';
+export * from '../../../src/app/lib/authErrors';
