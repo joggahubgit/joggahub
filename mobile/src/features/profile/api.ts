@@ -1,7 +1,7 @@
 /** Profile/stats queries ported from Profile.tsx, PublicProfile.tsx and PlayerStatsSection.tsx (web). */
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
-import { hasTeams, isFriendly, ratingEvolution } from '@/lib/shared';
+import { hasTeams, isFriendly, ratingEvolution, type RatingPoint } from '@/lib/shared';
 
 export interface ProfileCounts {
   asOrganizer: number;
@@ -103,15 +103,15 @@ export interface MatchSummary {
   won: boolean | null;
   teammate: PersonRef | null;
   opponents: PersonRef[];
-  ratingAfter: number | null;
-  ratingDelta: number | null;
+  sets: { a: number; b: number }[];
+  myTeam: string;
   /** Shown in the list, never counted in the stats. */
   friendly: boolean;
 }
 
 export interface PlayerStats {
   rating: RatingRow | null;
-  history: { rating: number; createdAt: string }[];
+  history: RatingPoint[];
   matches: MatchSummary[];
 }
 
@@ -132,10 +132,9 @@ export async function fetchPlayerStats(userId: string, sport: string): Promise<P
   if (!results?.length) return { ...base, matches: [] };
   const resultGameIds = results.map(r => r.game_id);
 
-  const [{ data: gamesRows }, { data: allPlayers }, { data: historyForGames }] = await Promise.all([
+  const [{ data: gamesRows }, { data: allPlayers }] = await Promise.all([
     supabase.from('games').select('id, sport_type, game_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
     supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', resultGameIds),
-    supabase.from('player_rating_history').select('game_id, rating').eq('player_id', userId).in('game_id', resultGameIds),
   ]);
 
   const playerIds = [...new Set((allPlayers ?? []).map(p => p.player_id))];
@@ -148,8 +147,6 @@ export async function fetchPlayerStats(userId: string, sport: string): Promise<P
   const gameById = Object.fromEntries((gamesRows ?? []).map(g => [g.id, g as any]));
   const rosterByGame: Record<string, { player_id: string; player_name: string; team: string }[]> = {};
   for (const p of allPlayers ?? []) (rosterByGame[p.game_id] ??= []).push(p);
-  const ratingAfterByGame: Record<string, number> = {};
-  for (const h of historyForGames ?? []) if (h.game_id) ratingAfterByGame[h.game_id] = h.rating;
 
   const toPerson = (p: { player_id: string; player_name: string }): PersonRef => ({
     id: p.player_id,
@@ -173,23 +170,12 @@ export async function fetchPlayerStats(userId: string, sport: string): Promise<P
         won: r.status === 'confirmed' ? (r.winner_ids ?? []).includes(userId) : null,
         teammate: teammate ? toPerson(teammate) : null,
         opponents: roster.filter(p => p.team !== myTeam).map(toPerson),
-        ratingAfter: ratingAfterByGame[r.game_id] ?? null,
-        ratingDelta: null,
+        sets: r.sets ?? [],
+        myTeam,
         friendly: isFriendly(game?.game_type),
       };
     })
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-
-  // Deltas: walk history in chronological order (RATING_DEFAULT 1.5 mirrors submit-game-result).
-  let prev = history[0]?.rating ?? ratingRow?.rating ?? 1.5;
-  const delta: Record<string, number> = {};
-  for (const m of [...matches].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))) {
-    if (m.ratingAfter != null) {
-      delta[m.gameId] = m.ratingAfter - prev;
-      prev = m.ratingAfter;
-    }
-  }
-  for (const m of matches) m.ratingDelta = delta[m.gameId] ?? null;
 
   return { ...base, matches };
 }

@@ -27,19 +27,6 @@ export const FUTEVOLEI_LEVELS: FutevoleiLevelOption[] = [
  */
 export const PROVISIONAL_MATCHES_THRESHOLD = 3;
 
-/** Level of who never answered the quiz — mirrors submit-game-result. */
-const RATING_DEFAULT = 1.5;
-
-/**
- * Points of the evolution chart, oldest first. Who skipped the level quiz has
- * no starting point saved, so the default level is added before the first
- * match: the chart then shows from the very first match on.
- */
-export function ratingEvolution(rows: { rating: number; created_at: string; game_id: string | null }[]): { rating: number; createdAt: string }[] {
-  const points = rows.map(r => ({ rating: r.rating, createdAt: r.created_at }));
-  return rows[0]?.game_id ? [{ rating: RATING_DEFAULT, createdAt: rows[0].created_at }, ...points] : points;
-}
-
 /** Competitive matches still missing to enter the rankings (0 = already in). */
 export const matchesToRanking = (matchesPlayed: number): number =>
   Math.max(0, PROVISIONAL_MATCHES_THRESHOLD - matchesPlayed);

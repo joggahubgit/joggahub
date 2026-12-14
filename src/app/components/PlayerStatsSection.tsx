@@ -2,12 +2,14 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Coins } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { PROVISIONAL_MATCHES_THRESHOLD, ratingEvolution } from '@/app/lib/futevoleiLevels';
+import { PROVISIONAL_MATCHES_THRESHOLD } from '@/app/lib/futevoleiLevels';
+import { formatRating, ratingEvolution, type RatingPoint } from '@/app/lib/ratingChart';
 import { isFriendly, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
 import { GameTypeTag } from './GameTypePicker';
 import { SportTag } from './SportTag';
+import RatingChart from './RatingChart';
 
 interface Props {
   userId: string;
@@ -35,8 +37,7 @@ interface MatchSummary {
   won: boolean | null; // only meaningful when status === 'confirmed'
   teammate: PersonRef | null;
   opponents: PersonRef[];
-  ratingAfter: number | null;
-  ratingDelta: number | null;
+  myTeam: string;
   friendly: boolean; // shown in the list, never counted in the stats
 }
 
@@ -48,15 +49,10 @@ const STATUS_BADGE: Record<ResultStatus, { label: string; className: string }> =
   confirmed: { label: '', className: '' }, // handled separately (Vitória/Derrota)
 };
 
-interface HistoryPoint {
-  rating: number;
-  createdAt: string;
-}
-
 function initialsCircle(person: PersonRef | null | undefined, size = 'w-9 h-9', textSize = 'text-xs') {
   if (!person) return null;
   return person.avatarUrl ? (
-    <img src={person.avatarUrl} alt={person.name} className={`${size} rounded-full object-cover border-2 border-white`} />
+    <img src={person.avatarUrl} alt={person.name} className={`${size} rounded-full object-cover bg-white border-2 border-white`} />
   ) : (
     <div className={`${size} rounded-full bg-violet-600 flex items-center justify-center text-white font-bold ${textSize} border-2 border-white`}>
       {person.name.charAt(0).toUpperCase()}
@@ -91,85 +87,6 @@ function PlayerCell({ person }: { person: PersonRef | null | undefined }) {
   );
 }
 
-/** Small inline SVG line chart — no charting library needed for a handful of points. */
-function RatingChart({ points }: { points: HistoryPoint[] }) {
-  const [drawn, setDrawn] = useState(false);
-
-  useEffect(() => {
-    setDrawn(false);
-    const t = requestAnimationFrame(() => requestAnimationFrame(() => setDrawn(true)));
-    return () => cancelAnimationFrame(t);
-  }, [points.length]);
-
-  if (points.length < 2) {
-    return <p className="text-xs text-gray-400 text-center py-8">A evolução aparece aqui a partir da primeira partida competitiva.</p>;
-  }
-  const W = 300;
-  const H = 100;
-  const PAD = 8;
-  const values = points.map(p => p.rating);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  const coords = points.map((p, i) => {
-    const x = PAD + (i / (points.length - 1)) * (W - PAD * 2);
-    const y = H - PAD - ((p.rating - min) / range) * (H - PAD * 2);
-    return [x, y] as const;
-  });
-  const path = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-  const areaPath = `${path} L${coords[coords.length - 1][0].toFixed(1)},${H - PAD} L${coords[0][0].toFixed(1)},${H - PAD} Z`;
-  const last = coords[coords.length - 1];
-
-  return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-24">
-        <path
-          d={areaPath}
-          fill="url(#ratingGradient)"
-          opacity={drawn ? 0.15 : 0}
-          style={{ transition: 'opacity 0.6s ease-out 0.6s' }}
-        />
-        <path
-          d={path}
-          fill="none"
-          stroke="#7c3aed"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          pathLength={1}
-          strokeDasharray={1}
-          strokeDashoffset={drawn ? 0 : 1}
-          style={{ transition: 'stroke-dashoffset 0.9s ease-out' }}
-        />
-        <circle
-          cx={last[0]}
-          cy={last[1]}
-          r={4}
-          fill="#7c3aed"
-          stroke="white"
-          strokeWidth={2}
-          style={{
-            transformOrigin: `${last[0]}px ${last[1]}px`,
-            transform: drawn ? 'scale(1)' : 'scale(0)',
-            transition: 'transform 0.3s ease-out 0.9s',
-          }}
-        />
-        <defs>
-          <linearGradient id="ratingGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#7c3aed" />
-            <stop offset="100%" stopColor="#7c3aed" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-      </svg>
-      <div className="flex justify-between text-[10px] text-gray-400 mt-1">
-        <span>{min.toFixed(2)}</span>
-        <span className="font-semibold text-violet-600">{values[values.length - 1].toFixed(2)}</span>
-        <span>{max.toFixed(2)}</span>
-      </div>
-    </div>
-  );
-}
-
 function EfficacyRing({ efficacy }: { efficacy: number }) {
   const [animated, setAnimated] = useState(false);
   useEffect(() => {
@@ -198,7 +115,7 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState<{ rating: number; matches_played: number } | null>(null);
-  const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [history, setHistory] = useState<RatingPoint[]>([]);
   const [matches, setMatches] = useState<MatchSummary[]>([]);
 
   useEffect(() => {
@@ -215,8 +132,7 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
 
       if (cancelled) return;
       setRating(ratingRow ?? null);
-      const evolution = ratingEvolution(historyRows ?? []);
-      setHistory(evolution);
+      setHistory(ratingEvolution(historyRows ?? []));
 
       const gameIds = (myRows ?? []).map(r => r.game_id);
       if (gameIds.length === 0) { setMatches([]); setLoading(false); return; }
@@ -232,10 +148,9 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
 
       const resultGameIds = resultsRows.map(r => r.game_id);
 
-      const [{ data: gamesRows }, { data: allPlayers }, { data: historyForGames }] = await Promise.all([
+      const [{ data: gamesRows }, { data: allPlayers }] = await Promise.all([
         supabase.from('games').select('id, sport_type, game_type, scheduled_at, court_id, courts(name, venue_id, venues(name))').in('id', resultGameIds),
         supabase.from('game_players').select('game_id, player_id, player_name, team').in('game_id', resultGameIds),
-        supabase.from('player_rating_history').select('game_id, rating').eq('player_id', userId).in('game_id', resultGameIds),
       ]);
 
       if (cancelled) return;
@@ -259,9 +174,6 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
         playersByGame[p.game_id].push(p);
       });
 
-      const ratingAfterByGame: Record<string, number> = {};
-      (historyForGames ?? []).forEach(h => { if (h.game_id) ratingAfterByGame[h.game_id] = h.rating; });
-
       const summaries: MatchSummary[] = resultsRows.filter(r => gameMap[r.game_id]?.sport_type === sport).map(r => {
         const myTeam = myTeamByGame[r.game_id] ?? 'a';
         const roster = playersByGame[r.game_id] ?? [];
@@ -270,7 +182,6 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
         const teammate = roster.find(p => p.team === myTeam && p.player_id !== userId);
         const opponents = roster.filter(p => p.team !== myTeam);
         const game = gameMap[r.game_id];
-        const ratingAfter = ratingAfterByGame[r.game_id] ?? null;
 
         return {
           gameId: r.game_id,
@@ -281,23 +192,10 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
           won: r.status === 'confirmed' ? (r.winner_ids ?? []).includes(userId) : null,
           teammate: teammate ? toPerson(teammate) : null,
           opponents: opponents.map(toPerson),
-          ratingAfter,
-          ratingDelta: null, // filled below once sorted
+          myTeam,
           friendly: isFriendly(game?.game_type),
         };
       }).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-
-      // Compute deltas by walking the (ascending) history alongside chronologically sorted matches
-      const chrono = [...summaries].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
-      let prevRating = evolution[0]?.rating ?? ratingRow?.rating ?? 1.5; // RATING_DEFAULT — mirrors submit-game-result
-      const deltaByGame: Record<string, number> = {};
-      for (const m of chrono) {
-        if (m.ratingAfter != null) {
-          deltaByGame[m.gameId] = m.ratingAfter - prevRating;
-          prevRating = m.ratingAfter;
-        }
-      }
-      summaries.forEach(m => { m.ratingDelta = deltaByGame[m.gameId] ?? null; });
 
       setMatches(summaries);
       setLoading(false);
@@ -347,7 +245,7 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
           <>
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-2">
-                <span className="text-3xl font-black text-gray-900">{rating.rating.toFixed(2)}</span>
+                <span className="text-3xl font-black text-gray-900">{formatRating(rating.rating)}</span>
                 {rating.matches_played < PROVISIONAL_MATCHES_THRESHOLD && (
                   <span className="text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Provisório</span>
                 )}
@@ -355,7 +253,21 @@ export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: P
               <p className="text-xs text-gray-400">{rating.matches_played} {rating.matches_played === 1 ? 'partida' : 'partidas'}</p>
             </div>
             <p className="text-sm font-semibold text-violet-600 mb-1">{levelCategory(rating.rating)}</p>
-            <RatingChart points={history} />
+            <RatingChart
+              points={history}
+              matchOf={gameId => matches.find(m => m.gameId === gameId)}
+              renderTeam={(gameId, side) => {
+                const m = matches.find(x => x.gameId === gameId)!;
+                return (
+                  <div className="flex -space-x-2">
+                    {(side === 'mine' ? [me, m.teammate] : m.opponents).filter(p => p !== null).map(p => (
+                      <div key={p.id}>{initialsCircle(p, 'w-7 h-7', 'text-[10px]')}</div>
+                    ))}
+                  </div>
+                );
+              }}
+              onOpenMatch={gameId => navigate(`/open-game/${gameId}`)}
+            />
           </>
         )}
       </div>

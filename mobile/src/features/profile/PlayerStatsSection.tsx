@@ -4,18 +4,18 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
 import { Coins } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { SportTag } from '@/components/SportTag';
-import { PROVISIONAL_MATCHES_THRESHOLD, levelCategory, teamSportLabel, teamSportName, wallDate, wallTime } from '@/lib/shared';
+import { PROVISIONAL_MATCHES_THRESHOLD, formatRating, levelCategory, teamSportLabel, teamSportName, wallDate, wallTime } from '@/lib/shared';
 import { GameTypeTag } from '@/components/GameType';
+import { RatingChart } from './RatingChart';
 import { fetchPlayerStats, type PersonRef, type ResultStatus } from './api';
 import palette from '../../../tailwind.palette';
 
 const VIOLET = '#7c3aed'; // the web hardcodes this hex in the SVGs
-const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const STATUS_BADGE: Record<Exclude<ResultStatus, 'confirmed' | 'pending'>, { label: string; bg: string; fg: string }> = {
@@ -28,7 +28,7 @@ function InitialsCircle({ person, size = 36, text = 'text-xs' }: { person: Perso
   if (!person) return null;
   const box = { width: size, height: size, borderRadius: size / 2, borderWidth: 2, borderColor: '#ffffff' };
   return person.avatarUrl ? (
-    <Image source={{ uri: person.avatarUrl }} style={box} contentFit="cover" />
+    <Image source={{ uri: person.avatarUrl }} style={[box, { backgroundColor: '#ffffff' }]} contentFit="cover" />
   ) : (
     <View className="bg-violet-600 items-center justify-center" style={box}>
       <Text className={`text-white font-bold ${text}`}>{person.name.charAt(0).toUpperCase()}</Text>
@@ -50,54 +50,6 @@ function PlayerCell({ person }: { person: PersonRef | null | undefined }) {
           <Text className="text-[11px] font-bold text-lime-700">{person.rating.toFixed(1).replace('.', ',')}</Text>
         </View>
       )}
-    </View>
-  );
-}
-
-function RatingChart({ points }: { points: { rating: number }[] }) {
-  const [draw] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    draw.setValue(0);
-    Animated.timing(draw, { toValue: 1, duration: 1200, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
-  }, [points.length, draw]);
-
-  if (points.length < 2) return <Text className="text-xs text-gray-400 text-center py-8">A evolução aparece aqui a partir da primeira partida competitiva.</Text>;
-
-  const W = 300;
-  const H = 100;
-  const PAD = 8;
-  const values = points.map(p => p.rating);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  const coords = points.map((p, i) => [PAD + (i / (points.length - 1)) * (W - PAD * 2), H - PAD - ((p.rating - min) / range) * (H - PAD * 2)] as const);
-  const path = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-  const area = `${path} L${coords[coords.length - 1][0].toFixed(1)},${H - PAD} L${coords[0][0].toFixed(1)},${H - PAD} Z`;
-  const last = coords[coords.length - 1];
-  const length = coords.reduce((acc, [x, y], i) => (i ? acc + Math.hypot(x - coords[i - 1][0], y - coords[i - 1][1]) : 0), 0);
-  // Same timings as the web: line 0–0.9s, area fades in from 0.6s, end dot pops at 0.9s.
-  const dashOffset = draw.interpolate({ inputRange: [0, 0.75, 1], outputRange: [length, 0, 0] });
-  const areaOpacity = draw.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0, 0.15] });
-  const dotR = draw.interpolate({ inputRange: [0, 0.75, 1], outputRange: [0, 0, 4] });
-
-  return (
-    <View>
-      <Svg viewBox={`0 0 ${W} ${H}`} width="100%" height={96}>
-        <Defs>
-          <LinearGradient id="ratingGradient" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor={VIOLET} />
-            <Stop offset="100%" stopColor={VIOLET} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <AnimatedPath d={area} fill="url(#ratingGradient)" opacity={areaOpacity} />
-        <AnimatedPath d={path} fill="none" stroke={VIOLET} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={[length, length]} strokeDashoffset={dashOffset} />
-        <AnimatedCircle cx={last[0]} cy={last[1]} r={dotR} fill={VIOLET} stroke="white" strokeWidth={2} />
-      </Svg>
-      <View className="flex-row justify-between mt-1">
-        <Text className="text-[11px] text-gray-400">{min.toFixed(2)}</Text>
-        <Text className="text-[11px] font-semibold text-violet-600">{values[values.length - 1].toFixed(2)}</Text>
-        <Text className="text-[11px] text-gray-400">{max.toFixed(2)}</Text>
-      </View>
     </View>
   );
 }
@@ -179,7 +131,7 @@ export function PlayerStatsSection({ userId, sport, name, avatarUrl, version = 0
           <>
             <View className="flex-row items-center justify-between mb-1">
               <View className="flex-row items-center gap-2">
-                <Text className="text-3xl font-black text-gray-900">{rating.rating.toFixed(2)}</Text>
+                <Text className="text-3xl font-black text-gray-900">{formatRating(rating.rating)}</Text>
                 {rating.matches_played < PROVISIONAL_MATCHES_THRESHOLD && (
                   <View className="bg-amber-100 px-1.5 py-0.5 rounded">
                     <Text className="text-[11px] font-bold uppercase tracking-wide text-amber-700">Provisório</Text>
@@ -191,7 +143,21 @@ export function PlayerStatsSection({ userId, sport, name, avatarUrl, version = 0
               </Text>
             </View>
             <Text className="text-sm font-semibold text-violet-600 mb-1">{levelCategory(rating.rating)}</Text>
-            <RatingChart points={history} />
+            <RatingChart
+              key={`${userId}-${sport}`}
+              points={history}
+              matchOf={gameId => matches.find(m => m.gameId === gameId)}
+              renderTeam={(m, side) => (
+                <View className="flex-row">
+                  {(side === 'mine' ? [me, m.teammate] : m.opponents).filter(p => p !== null).map((p, i) => (
+                    <View key={p.id} style={{ marginLeft: i ? -8 : 0 }}>
+                      <InitialsCircle person={p} size={28} text="text-[11px]" />
+                    </View>
+                  ))}
+                </View>
+              )}
+              onOpenMatch={gameId => router.push({ pathname: '/game/[id]', params: { id: gameId } })}
+            />
           </>
         )}
       </View>
