@@ -126,6 +126,7 @@ function VenueRow({ v, expanded, onToggle, reload }: { v: Venue; expanded: boole
           <p className="text-xs text-gray-500">{v.city || 'Sem cidade'} · {active} {active === 1 ? 'quadra ativa' : 'quadras ativas'} · gestor {v.admin_name || v.admin_email || '—'}</p>
         </div>
         {v.is_public === false && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Escondida do público</span>}
+        {v.memberships_enabled && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Mensalidades ativadas</span>}
         {!v.payout.pix_key && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Sem chave PIX</span>}
         <div className="text-right">
           <p className="text-[11px] text-gray-400 uppercase tracking-wide">Clube no mês</p>
@@ -183,6 +184,14 @@ function VenueEditor({ v, msg, setMsg, reload, onSaved, access, setAccess }: {
     await reload();
   }
 
+  async function toggleMemberships() {
+    setErr(''); setMsg('');
+    const { error } = await supabase.rpc('admin_set_venue_memberships', { p_venue: v.id, p_enabled: !v.memberships_enabled });
+    if (error) { setErr(error.message); return; }
+    setMsg(v.memberships_enabled ? 'Mensalidades desativadas.' : 'Mensalidades ativadas.');
+    await reload();
+  }
+
   return (
     <div className="border-t border-gray-100">
       <div className="p-5 grid lg:grid-cols-2 gap-6">
@@ -196,6 +205,17 @@ function VenueEditor({ v, msg, setMsg, reload, onSaved, access, setAccess }: {
             </div>
             <button onClick={togglePublic} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 flex-shrink-0">
               {v.is_public === false ? 'Mostrar' : 'Esconder'}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 p-3">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Mensalidades {v.memberships_enabled ? 'ativadas' : 'desativadas'}</p>
+              <p className="text-xs text-gray-500">{v.memberships_enabled
+                ? 'O gestor cria planos e os jogadores assinam pelo app.'
+                : 'Ninguém novo assina. Quem já é membro continua normalmente.'}</p>
+            </div>
+            <button onClick={toggleMemberships} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 flex-shrink-0">
+              {v.memberships_enabled ? 'Desativar' : 'Ativar'}
             </button>
           </div>
           <ArenaFields form={form} />

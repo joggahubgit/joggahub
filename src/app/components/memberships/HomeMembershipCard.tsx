@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { MEMBERSHIPS_ENABLED } from '../../lib/features';
 import { balanceSummary, membershipIsUsable, type Membership, type PlanBalance } from '../../lib/membershipPlans';
 
 type Row = Pick<Membership, 'id' | 'status' | 'terms' | 'past_due_since'> & { venues: { name: string } | null; balance?: PlanBalance | null };
@@ -14,7 +13,6 @@ export function HomeMembershipCard({ userId }: { userId: string }) {
   const [due, setDue] = useState(0);
 
   useEffect(() => {
-    if (!MEMBERSHIPS_ENABLED) return;
     let alive = true;
     (async () => {
       const [{ data }, { count }] = await Promise.all([

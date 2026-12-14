@@ -10,7 +10,7 @@ import { bookingPrice, openForWhole } from '@/app/lib/courtPricing';
 import GameTypePicker from './GameTypePicker';
 import SportPicker from './SportPicker';
 import { SportTag } from './SportTag';
-import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from '@/app/lib/features';
+import { CLASSES_ENABLED } from '@/app/lib/features';
 import ClubPlans, { loadClubPlans } from './memberships/ClubPlans';
 import type { MembershipPlan } from '@/app/lib/membershipPlans';
 import CourtClassesTab from './classes/CourtClassesTab';
@@ -161,7 +161,7 @@ const CourtDetails: React.FC = () => {
       if (courtData.venue_id) {
         const { data: v } = await supabase
           .from('venues')
-          .select('id, name, address, city, phone, email, description, opening_hours')
+          .select('id, name, address, city, phone, email, description, opening_hours, memberships_enabled')
           .eq('id', courtData.venue_id)
           .single();
         venueData = v;
@@ -198,7 +198,7 @@ const CourtDetails: React.FC = () => {
 
   // Planos de mensalidade do clube. ?tab=planos: volta do pagamento desistido.
   useEffect(() => {
-    if (!MEMBERSHIPS_ENABLED || !venue?.id) return;
+    if (!venue?.memberships_enabled) return;
     loadClubPlans(venue.id).then(p => {
       setPlans(p);
       if (p.length && new URLSearchParams(window.location.search).get('tab') === 'planos') setActiveTab('plans');

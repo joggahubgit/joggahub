@@ -1,14 +1,16 @@
-// "Aceita os planos do clube?" num curso / day use. Só aparece em clube com plano.
+// "Aceita os planos do clube?" num curso / day use. Só aparece em clube que vende planos ou tem membros.
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase-gestor';
-import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 
 export function useVenueHasPlans(venueId: string | undefined) {
   const [has, setHas] = useState(false);
   useEffect(() => {
-    if (!MEMBERSHIPS_ENABLED || !venueId) return;
-    supabase.from('membership_plans').select('id', { count: 'exact', head: true }).eq('venue_id', venueId)
-      .then(({ count }) => setHas((count ?? 0) > 0));
+    if (!venueId) return;
+    Promise.all([
+      supabase.from('membership_plans').select('id, venues!inner(id)', { count: 'exact', head: true })
+        .eq('venue_id', venueId).eq('venues.memberships_enabled', true),
+      supabase.from('memberships').select('id', { count: 'exact', head: true }).eq('venue_id', venueId).in('status', ['active', 'past_due']),
+    ]).then(([plans, members]) => setHas((plans.count ?? 0) + (members.count ?? 0) > 0));
   }, [venueId]);
   return has;
 }

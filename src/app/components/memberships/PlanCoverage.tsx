@@ -3,13 +3,12 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { MEMBERSHIPS_ENABLED } from '../../lib/features';
 import { classServiceFee, formatBRL } from '../../lib/classSchedule';
 import { dueDeadlineLabel, quoteMissText, type ClassQuote, type PlanUsage } from '../../lib/membershipPlans';
 import { payDueLessons } from '../../lib/memberships';
 
-/** Colunas extras de class_enrollments, só onde as mensalidades existem. */
-export const DUE_COLUMNS = MEMBERSHIPS_ENABLED ? ', due_lessons, due_amount, due_deadline' : '';
+/** Colunas de class_enrollments com as aulas que o plano deixou de cobrir. */
+export const DUE_COLUMNS = ', due_lessons, due_amount, due_deadline';
 
 export interface DueFields { id: string; due_lessons?: number; due_amount?: number; due_deadline?: string | null }
 
@@ -20,12 +19,12 @@ export interface DueFields { id: string; due_lessons?: number; due_amount?: numb
 export function useClassPlan(classId: string | undefined, userId: string | undefined, enrollment: { id: string; status: string } | null, loaded: boolean) {
   const [quote, setQuote] = useState<ClassQuote | null>(null);
   const [usage, setUsage] = useState<PlanUsage[]>([]);
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>(MEMBERSHIPS_ENABLED ? 'loading' : 'ready');
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [key, setKey] = useState(0);
   const activeId = enrollment?.status === 'active' ? enrollment.id : null;
 
   useEffect(() => {
-    if (!MEMBERSHIPS_ENABLED || !classId || !loaded) return;
+    if (!classId || !loaded) return;
     let alive = true;
     setState('loading');
     (async () => {

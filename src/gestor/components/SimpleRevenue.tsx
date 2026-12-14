@@ -11,7 +11,6 @@ import { supabase } from '@/lib/supabase-gestor';
 import { GestorBookingDetail } from './GestorBookingDetail';
 import { ClassDetailModal } from './ClassesPanel';
 import { brNow } from '@/app/lib/wallClock';
-import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 
 interface SimpleRevenueProps {
   venueId: string | null;
@@ -72,7 +71,7 @@ const STATUS: Record<Status, { label: string; pill: string; stripe: string }> = 
   cancelado:  { label: 'Cancelado / reembolsado',  pill: 'bg-gray-100 text-gray-500',    stripe: 'Cancelado / Reembolsado' },
 };
 /** Aula ou day use coberto pela mensalidade: o dinheiro já entrou nela. */
-const inPlan = (e: Entry) => MEMBERSHIPS_ENABLED && (e.kind === 'aula' || e.kind === 'day_use') && e.status === 'recebido' && Number(e.amount) === 0;
+const inPlan = (e: Entry) => (e.kind === 'aula' || e.kind === 'day_use') && e.status === 'recebido' && Number(e.amount) === 0;
 const statusOf = (e: Entry) => inPlan(e) ? { label: 'No plano', pill: 'bg-violet-100 text-violet-700', stripe: '—' } : STATUS[e.status];
 const placeOf = (e: Entry) => [ENTRY_LABEL[shownKind(e.kind)], e.court_name].filter(Boolean).join(' · ');
 type Filter = 'recebido' | 'a_cobrar' | 'reservado' | 'aguardando_all' | null;
@@ -333,7 +332,7 @@ export function SimpleRevenue({ venueId, onOpenAgenda }: SimpleRevenueProps) {
           </div>
 
           <p className="text-xs text-gray-400 text-center px-2">
-            Valores do clube (preço da quadra, do curso ou do day use), sem a taxa de serviço do JoggaHub. Cada lançamento entra no mês do jogo ou da aula{MEMBERSHIPS_ENABLED ? '; mensalidades, no mês do pagamento' : ''}.
+            Valores do clube (preço da quadra, do curso ou do day use), sem a taxa de serviço do JoggaHub. Cada lançamento entra no mês do jogo ou da aula{entries.some(e => e.kind === 'mensalidade') ? '; mensalidades, no mês do pagamento' : ''}.
           </p>
         </>
       )}
@@ -404,7 +403,7 @@ function PayoutCard({ payout, onOpen }: { payout: Payout; onOpen: (e: Entry) => 
         <div className="w-11 h-11 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0"><Banknote className="w-6 h-6 text-emerald-600" /></div>
         <div className="flex-1 min-w-[220px]">
           <p className="font-semibold text-gray-900">Repasses do JoggaHub</p>
-          <p className="text-xs text-gray-500 mt-0.5">{rule}{MEMBERSHIPS_ENABLED ? ' As mensalidades pagas entram junto.' : ''}</p>
+          <p className="text-xs text-gray-500 mt-0.5">{rule}{monthly > 0 ? ' As mensalidades pagas entram junto.' : ''}</p>
         </div>
       </div>
 

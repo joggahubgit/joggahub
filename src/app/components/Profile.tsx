@@ -11,7 +11,7 @@ import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from './LevelQuiz';
 import PlayerStatsSection from './PlayerStatsSection';
 import { SportTabs } from './SportTabs';
 import { Crown } from 'lucide-react';
-import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
+import { useHasMembership } from '@/app/components/memberships/useHasMembership';
 import { mainTeamSport, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { AdjustLevelCard } from './AdjustLevelCard';
 import BottomNav from './BottomNav';
@@ -23,6 +23,7 @@ import { POSITION_LABELS, FOOT_LABELS, DAY_LABELS, PERIOD_LABELS, profileComplet
 export default function Profile() {
   const navigate = useNavigate();
   const { profile, user, signOut, refreshProfile } = useAuth();
+  const hasMembership = useHasMembership(user?.id);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [gamesAsOrganizer, setGamesAsOrganizer] = useState(0);
@@ -352,7 +353,7 @@ export default function Profile() {
         >
           <Calendar className="w-4 h-4" /> Minhas Reservas
         </button>
-        {MEMBERSHIPS_ENABLED && (
+        {hasMembership && (
           <button
             onClick={() => navigate('/memberships')}
             className="w-full bg-white border border-gray-200 text-gray-700 py-3.5 rounded-xl font-semibold flex items-center justify-center gap-2 hover:bg-gray-50 transition-colors text-sm"

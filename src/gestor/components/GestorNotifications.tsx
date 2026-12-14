@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, X, Calendar, DollarSign, XCircle, Users, Loader2, GraduationCap, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { GestorBookingDetail } from './GestorBookingDetail';
-import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from '@/app/lib/features';
+import { CLASSES_ENABLED } from '@/app/lib/features';
 
 type NotifType = 'new_booking' | 'payment_confirmed' | 'booking_cancelled' | 'player_joined' | 'class_enrolled' | 'class_left' | 'member_joined' | 'member_left';
 
@@ -77,7 +77,6 @@ async function loadClassItems(venueId: string, since: Date): Promise<NotifItem[]
 
 /** Assinaturas novas e encerradas dos planos do clube (últimos 14 dias). */
 async function loadMembershipItems(venueId: string, since: Date): Promise<NotifItem[]> {
-  if (!MEMBERSHIPS_ENABLED) return [];
   const from = since.toISOString();
   const { data } = await supabase.from('memberships').select('id, player_id, terms, status, created_at, canceled_at')
     .eq('venue_id', venueId).neq('status', 'pending').or(`created_at.gte.${from},canceled_at.gte.${from}`)

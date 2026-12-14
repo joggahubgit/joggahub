@@ -18,7 +18,7 @@ const TONE: Record<MembershipTone, string> = {
 };
 const net = (m: Member) => clubNet(Number(m.price_monthly), Number(m.fee_percent));
 
-export function MembershipsPanel({ venueId }: { venueId: string }) {
+export function MembershipsPanel({ venueId, enabled }: { venueId: string; enabled: boolean }) {
   const [view, setView] = useState<'plans' | 'members'>('plans');
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -63,11 +63,17 @@ export function MembershipsPanel({ venueId }: { venueId: string }) {
           <h2 className="text-2xl font-bold text-gray-900">Planos</h2>
           <p className="text-sm text-gray-500">Mensalidades do clube. O aluno assina pelo app e o cartão é cobrado todo mês.</p>
         </div>
-        <button onClick={() => setEditing('new')}
+        {enabled && <button onClick={() => setEditing('new')}
           className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-purple-700 shadow-sm">
           <Plus className="w-4 h-4" /> Novo plano
-        </button>
+        </button>}
       </div>
+
+      {!enabled && (
+        <p className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-xl px-4 py-3">
+          As assinaturas novas estão pausadas pela JoggaHub. Quem já é membro continua com o plano e a cobrança normais.
+        </p>
+      )}
 
       {flash && (
         <div className="flex items-center gap-2 bg-green-50 border border-green-200 text-green-800 text-sm rounded-xl px-4 py-3">
@@ -88,7 +94,7 @@ export function MembershipsPanel({ venueId }: { venueId: string }) {
       {loading ? (
         <p className="text-gray-400 text-sm py-8 text-center">Carregando...</p>
       ) : view === 'plans' ? (
-        <PlanList plans={plans} live={live} onEdit={setEditing} />
+        <PlanList plans={plans} live={live} enabled={enabled} onEdit={setEditing} />
       ) : (
         <MemberList members={members} onOpen={setSelected} />
       )}
@@ -111,7 +117,7 @@ export function MembershipsPanel({ venueId }: { venueId: string }) {
   );
 }
 
-function PlanList({ plans, live, onEdit }: { plans: MembershipPlan[]; live: Member[]; onEdit: (p: MembershipPlan) => void }) {
+function PlanList({ plans, live, enabled, onEdit }: { plans: MembershipPlan[]; live: Member[]; enabled: boolean; onEdit: (p: MembershipPlan) => void }) {
   if (!plans.length) {
     return (
       <div className="bg-white rounded-2xl border-2 border-dashed border-gray-200 py-12 text-center">
@@ -131,7 +137,7 @@ function PlanList({ plans, live, onEdit }: { plans: MembershipPlan[]; live: Memb
             className="text-left bg-white rounded-2xl border border-gray-200 p-4 hover:shadow-md hover:border-purple-200 transition-all">
             <div className="flex items-start justify-between gap-2">
               <p className="font-bold text-gray-900">{p.name}</p>
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${p.is_active ? TONE.ok : TONE.off}`}>{p.is_active ? 'No app' : 'Desativado'}</span>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${p.is_active && enabled ? TONE.ok : TONE.off}`}>{!p.is_active ? 'Desativado' : enabled ? 'No app' : 'Pausado'}</span>
             </div>
             <div className="mt-2 space-y-0.5">
               {planIncludes(p, sportLabel).map(l => <p key={l} className="text-xs text-gray-600">{l}</p>)}

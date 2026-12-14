@@ -18,7 +18,7 @@ export interface Court {
 export interface Venue {
   id: string; name: string; city: string | null; address: string | null; cep: string | null; phone: string | null; email: string | null;
   description: string | null; weekly_hours: unknown; opening_hours: string | null;
-  created_at: string; admin_name: string | null; admin_email: string | null; admin_last_sign_in: string | null; is_public?: boolean;
+  created_at: string; admin_name: string | null; admin_email: string | null; admin_last_sign_in: string | null; is_public?: boolean; memberships_enabled?: boolean;
   courts: Court[];
   payout: { schedule: 'per_game' | 'weekly'; pix_key: string | null; account_holder: string | null; document: string | null; membership_fee_percent?: number };
   month_club_paid: number; month_items: number;

@@ -10,7 +10,7 @@ import { VenueProfile } from './components/VenueProfile';
 import { GestorNotifications } from './components/GestorNotifications';
 import { ClassesPanel } from './components/ClassesPanel';
 import { MembershipsPanel } from './components/MembershipsPanel';
-import { CLASSES_ENABLED, MEMBERSHIPS_ENABLED } from '@/app/lib/features';
+import { CLASSES_ENABLED } from '@/app/lib/features';
 import { geocodeAddress } from '@/app/lib/geocode';
 
 type Tab = 'calendar' | 'bookings' | 'classes' | 'plans' | 'revenue' | 'settings';
@@ -23,6 +23,7 @@ export default function GestorApp() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openClassId, setOpenClassId] = useState<string | null>(null);
   const [agendaDate, setAgendaDate] = useState<string | null>(null);
+  const [hasMembers, setHasMembers] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -52,6 +53,14 @@ export default function GestorApp() {
     });
     return () => { cancelled = true; };
   }, [venue?.id, venue?.address, venue?.city, venue?.lat]);
+
+  // Mensalidades: ligadas por arena no /admin. Desligada, a aba continua para quem já tem membros.
+  useEffect(() => {
+    if (!venue?.id) return;
+    supabase.from('memberships').select('id', { count: 'exact', head: true }).eq('venue_id', venue.id).neq('status', 'pending')
+      .then(({ count }) => setHasMembers((count ?? 0) > 0));
+  }, [venue?.id]);
+  const showPlans = !!venue?.memberships_enabled || hasMembers;
 
   async function loadVenue(userId: string) {
     const { data } = await supabase.from('venues').select('*').eq('admin_id', userId).single();
@@ -102,7 +111,7 @@ export default function GestorApp() {
     { id: 'calendar' as Tab, label: 'Agenda', icon: Calendar },
     { id: 'bookings' as Tab, label: 'Reservas', icon: List },
     ...(CLASSES_ENABLED ? [{ id: 'classes' as Tab, label: 'Aulas', icon: GraduationCap }] : []),
-    ...(MEMBERSHIPS_ENABLED ? [{ id: 'plans' as Tab, label: 'Planos', icon: Crown }] : []),
+    ...(showPlans ? [{ id: 'plans' as Tab, label: 'Planos', icon: Crown }] : []),
     { id: 'revenue' as Tab, label: 'Financeiro', icon: DollarSign },
     { id: 'settings' as Tab, label: 'Configurações', icon: Settings },
   ];
@@ -126,7 +135,7 @@ export default function GestorApp() {
           ? <ClassesPanel venueId={venue?.id} openClassId={openClassId} onOpenedClass={() => setOpenClassId(null)} />
           : null;
       case 'plans':
-        return MEMBERSHIPS_ENABLED ? <MembershipsPanel venueId={venue.id} /> : null;
+        return showPlans ? <MembershipsPanel venueId={venue.id} enabled={!!venue.memberships_enabled} /> : null;
       case 'bookings':
         return <SimpleBookingsList venueId={venue?.id} />;
       case 'revenue':

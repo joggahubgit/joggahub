@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, Users, Calendar, CheckCircle, X, Loader2, Crown, UserMinus, Trophy, MessageCircle, CreditCard } from 'lucide-react';
-import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 import { supabase } from '@/lib/supabase';
 
 type NotificationType =
@@ -209,7 +208,7 @@ export default function Notifications() {
                 markAsRead(n.id);
                 // Banco recusou a retenção automática: abre o "Pagar agora"
                 if (n.type === 'payment_failed') { navigate('/pagamento-pendente'); return; }
-                if (n.type === 'membership' && MEMBERSHIPS_ENABLED) { navigate('/memberships'); return; }
+                if (n.type === 'membership') { navigate('/memberships'); return; }
                 if (!n.game_id) return;
                 navigate(n.type === 'chat_message' ? `/game-chat/${n.game_id}` : `/open-game/${n.game_id}`);
               }}

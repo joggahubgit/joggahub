@@ -6,7 +6,6 @@ import { CreateClassModal } from './CreateClassModal';
 import { localDateStr } from './ScheduleGrid';
 import { AuthorizeLateCancel, inLateCancelWindow } from './AuthorizeLateCancel';
 import { brNow } from '@/app/lib/wallClock';
-import { MEMBERSHIPS_ENABLED } from '@/app/lib/features';
 import { AcceptsPlansField, saveAcceptsPlans, useVenueHasPlans } from './AcceptsPlans';
 
 interface ClassRow {
@@ -202,10 +201,10 @@ export function ClassDetailModal({ classId, onClose, onCancelled }: { classId: s
     (async () => {
       const [{ data: c }, { data: s }, { data: e }] = await Promise.all([
         supabase.from('classes')
-          .select(`id, kind, title, coach_name, description, level, court_id, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, sport_type, venue_id, courts(name), venues(name)${MEMBERSHIPS_ENABLED ? ', accepts_membership' : ''}`)
+          .select(`id, kind, title, coach_name, description, level, court_id, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, sport_type, venue_id, courts(name), venues(name), accepts_membership`)
           .eq('id', classId).maybeSingle(),
         supabase.from('class_sessions').select('id, starts_at, ends_at').eq('class_id', classId).order('starts_at'),
-        supabase.from('class_enrollments').select(`id, player_id, amount_paid, status, refunded, created_at, payment_held${MEMBERSHIPS_ENABLED ? ', due_lessons, membership_usage(reverted_at, lapsed_at)' : ''}`).eq('class_id', classId).order('created_at'),
+        supabase.from('class_enrollments').select(`id, player_id, amount_paid, status, refunded, created_at, payment_held, due_lessons, membership_usage(reverted_at, lapsed_at)`).eq('class_id', classId).order('created_at'),
       ]);
       setCls(c as unknown as ClassRow);
       setSessions(s ?? []);
