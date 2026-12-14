@@ -165,7 +165,7 @@ export default function PublicProfile() {
         <View className="mx-5 mb-3">
           <SportTabs value={ratingSport} onChange={setSportPick} />
         </View>
-        <PlayerStatsSection userId={id} sport={ratingSport} />
+        <PlayerStatsSection userId={id} sport={ratingSport} name={name} avatarUrl={p.avatar_url ?? null} />
         <GameCountsGrid asOrganizer={c?.asOrganizer ?? 0} asPlayer={c?.asPlayer ?? 0} />
 
         {showGame && (

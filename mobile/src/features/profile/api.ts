@@ -1,7 +1,7 @@
 /** Profile/stats queries ported from Profile.tsx, PublicProfile.tsx and PlayerStatsSection.tsx (web). */
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
-import { hasTeams, isFriendly } from '@/lib/shared';
+import { hasTeams, isFriendly, ratingEvolution } from '@/lib/shared';
 
 export interface ProfileCounts {
   asOrganizer: number;
@@ -118,10 +118,10 @@ export interface PlayerStats {
 export async function fetchPlayerStats(userId: string, sport: string): Promise<PlayerStats> {
   const [{ data: ratingRow }, { data: historyRows }, { data: myRows }] = await Promise.all([
     supabase.from('player_ratings').select('rating, matches_played').eq('player_id', userId).eq('sport_type', sport).maybeSingle(),
-    supabase.from('player_rating_history').select('rating, created_at').eq('player_id', userId).eq('sport_type', sport).order('created_at', { ascending: true }),
+    supabase.from('player_rating_history').select('rating, created_at, game_id').eq('player_id', userId).eq('sport_type', sport).order('created_at', { ascending: true }),
     supabase.from('game_players').select('game_id, team').eq('player_id', userId),
   ]);
-  const history = (historyRows ?? []).map(h => ({ rating: h.rating as number, createdAt: h.created_at as string }));
+  const history = ratingEvolution(historyRows ?? []);
   const base = { rating: ratingRow ?? null, history };
 
   const gameIds = (myRows ?? []).map(r => r.game_id);
@@ -181,7 +181,7 @@ export async function fetchPlayerStats(userId: string, sport: string): Promise<P
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 
   // Deltas: walk history in chronological order (RATING_DEFAULT 1.5 mirrors submit-game-result).
-  let prev = historyRows?.[0]?.rating ?? ratingRow?.rating ?? 1.5;
+  let prev = history[0]?.rating ?? ratingRow?.rating ?? 1.5;
   const delta: Record<string, number> = {};
   for (const m of [...matches].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))) {
     if (m.ratingAfter != null) {

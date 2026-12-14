@@ -241,7 +241,7 @@ export default function Profile() {
         </div>
       ) : user && (
         <>
-          <PlayerStatsSection key={`${ratingSport}-${statsVersion}`} userId={user.id} sport={ratingSport} />
+          <PlayerStatsSection key={`${ratingSport}-${statsVersion}`} userId={user.id} sport={ratingSport} name="Você" avatarUrl={profile?.avatar_url ?? null} />
           <AdjustLevelCard
             key={ratingSport}
             sport={ratingSport}

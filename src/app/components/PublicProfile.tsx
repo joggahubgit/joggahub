@@ -183,7 +183,7 @@ export default function PublicProfile() {
       {id && (
         <>
           <div className="mx-5 mb-3"><SportTabs value={ratingSport} onChange={setRatingSport} /></div>
-          <PlayerStatsSection key={ratingSport} userId={id} sport={ratingSport} />
+          <PlayerStatsSection key={ratingSport} userId={id} sport={ratingSport} name={profile.name ?? 'Jogador'} avatarUrl={profile.avatar_url ?? null} />
         </>
       )}
 

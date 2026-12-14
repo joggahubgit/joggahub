@@ -61,7 +61,7 @@ function RatingChart({ points }: { points: { rating: number }[] }) {
     Animated.timing(draw, { toValue: 1, duration: 1200, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
   }, [points.length, draw]);
 
-  if (points.length < 2) return <Text className="text-xs text-gray-400 text-center py-8">Jogue mais partidas pra ver sua evolução aqui.</Text>;
+  if (points.length < 2) return <Text className="text-xs text-gray-400 text-center py-8">A evolução aparece aqui a partir da primeira partida competitiva.</Text>;
 
   const W = 300;
   const H = 100;
@@ -121,7 +121,16 @@ function EfficacyRing({ efficacy }: { efficacy: number }) {
   );
 }
 
-export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: string; sport: string; version?: number }) {
+interface Props {
+  userId: string;
+  sport: string;
+  /** How the profile's owner is called in the match cards: "Você" only on your own profile. */
+  name: string;
+  avatarUrl: string | null;
+  version?: number;
+}
+
+export function PlayerStatsSection({ userId, sport, name, avatarUrl, version = 0 }: Props) {
   const q = useQuery({ queryKey: ['playerStats', userId, sport, version], queryFn: () => fetchPlayerStats(userId, sport) });
 
   if (q.isPending) {
@@ -157,7 +166,7 @@ export function PlayerStatsSection({ userId, sport, version = 0 }: { userId: str
   )
     .sort((a, b) => b.games - a.games)
     .slice(0, 5);
-  const me: PersonRef = { id: userId, name: 'Você', avatarUrl: null, rating: rating?.rating ?? null };
+  const me: PersonRef = { id: userId, name, avatarUrl, rating: rating?.rating ?? null };
   const fmt = (iso: string | null) => (iso ? `${wallDate(iso, { day: '2-digit', month: 'short' })} · ${wallTime(iso)}` : '');
 
   return (

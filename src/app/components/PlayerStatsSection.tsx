@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Coins } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { PROVISIONAL_MATCHES_THRESHOLD } from '@/app/lib/futevoleiLevels';
+import { PROVISIONAL_MATCHES_THRESHOLD, ratingEvolution } from '@/app/lib/futevoleiLevels';
 import { isFriendly, teamSportLabel, teamSportName } from '@/app/lib/gameConfig';
 import { levelCategory } from '@/app/lib/futevoleiQuiz';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
@@ -12,6 +12,9 @@ import { SportTag } from './SportTag';
 interface Props {
   userId: string;
   sport: string;
+  /** How the profile's owner is called in the match cards: "Você" only on your own profile. */
+  name: string;
+  avatarUrl: string | null;
 }
 
 interface PersonRef {
@@ -99,7 +102,7 @@ function RatingChart({ points }: { points: HistoryPoint[] }) {
   }, [points.length]);
 
   if (points.length < 2) {
-    return <p className="text-xs text-gray-400 text-center py-8">Jogue mais partidas pra ver sua evolução aqui.</p>;
+    return <p className="text-xs text-gray-400 text-center py-8">A evolução aparece aqui a partir da primeira partida competitiva.</p>;
   }
   const W = 300;
   const H = 100;
@@ -191,7 +194,7 @@ function EfficacyRing({ efficacy }: { efficacy: number }) {
   );
 }
 
-export default function PlayerStatsSection({ userId, sport }: Props) {
+export default function PlayerStatsSection({ userId, sport, name, avatarUrl }: Props) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState<{ rating: number; matches_played: number } | null>(null);
@@ -206,13 +209,14 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
 
       const [{ data: ratingRow }, { data: historyRows }, { data: myRows }] = await Promise.all([
         supabase.from('player_ratings').select('rating, matches_played').eq('player_id', userId).eq('sport_type', sport).maybeSingle(),
-        supabase.from('player_rating_history').select('rating, created_at').eq('player_id', userId).eq('sport_type', sport).order('created_at', { ascending: true }),
+        supabase.from('player_rating_history').select('rating, created_at, game_id').eq('player_id', userId).eq('sport_type', sport).order('created_at', { ascending: true }),
         supabase.from('game_players').select('game_id, team').eq('player_id', userId),
       ]);
 
       if (cancelled) return;
       setRating(ratingRow ?? null);
-      setHistory((historyRows ?? []).map(h => ({ rating: h.rating, createdAt: h.created_at })));
+      const evolution = ratingEvolution(historyRows ?? []);
+      setHistory(evolution);
 
       const gameIds = (myRows ?? []).map(r => r.game_id);
       if (gameIds.length === 0) { setMatches([]); setLoading(false); return; }
@@ -285,7 +289,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
 
       // Compute deltas by walking the (ascending) history alongside chronologically sorted matches
       const chrono = [...summaries].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
-      let prevRating = historyRows?.[0]?.rating ?? ratingRow?.rating ?? 1.5; // RATING_DEFAULT — mirrors submit-game-result
+      let prevRating = evolution[0]?.rating ?? ratingRow?.rating ?? 1.5; // RATING_DEFAULT — mirrors submit-game-result
       const deltaByGame: Record<string, number> = {};
       for (const m of chrono) {
         if (m.ratingAfter != null) {
@@ -330,7 +334,7 @@ export default function PlayerStatsSection({ userId, sport }: Props) {
     return Object.values(byPartner).sort((a, b) => b.games - a.games).slice(0, 5);
   })();
 
-  const me: PersonRef = { id: userId, name: 'Você', avatarUrl: null, rating: rating?.rating ?? null };
+  const me: PersonRef = { id: userId, name, avatarUrl, rating: rating?.rating ?? null };
 
   return (
     <div className="mx-5 mb-3 space-y-3">

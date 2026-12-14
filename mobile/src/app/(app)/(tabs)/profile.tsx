@@ -223,7 +223,7 @@ export default function Profile() {
           </View>
         ) : (
           <>
-            <PlayerStatsSection userId={userId} sport={ratingSport} version={statsVersion} />
+            <PlayerStatsSection userId={userId} sport={ratingSport} name="Você" avatarUrl={profile?.avatar_url ?? null} version={statsVersion} />
             <AdjustLevelCard
               key={ratingSport}
               sport={ratingSport}
