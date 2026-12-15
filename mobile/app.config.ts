@@ -24,6 +24,11 @@ const config: ExpoConfig = {
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
+  // Atualização pelo ar (EAS Update): mudanças só de JS/telas chegam sem passar
+  // pela loja. "fingerprint" garante que uma atualização só vai para instalações
+  // com o mesmo código nativo; mudou algo nativo, precisa de versão nova na loja.
+  runtimeVersion: { policy: 'fingerprint' },
+  updates: { url: 'https://u.expo.dev/5db4ca1a-c43c-4036-aeef-7b384ce42550' },
   ios: {
     // Separate IDs let dev and prod builds live side by side on one device.
     bundleIdentifier: isProd ? BUNDLE_ID : `${BUNDLE_ID}.${appEnv}`,

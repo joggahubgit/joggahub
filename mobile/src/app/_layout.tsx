@@ -19,6 +19,7 @@ import { envResult } from '@/lib/env';
 import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 import { AppSplash } from '@/components/AppSplash';
+import { UpdateGate } from '@/features/appVersion/UpdateGate';
 import { colors, spacing } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -84,9 +85,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <RootNavigator />
-        </AuthProvider>
+        <UpdateGate>
+          <AuthProvider>
+            <RootNavigator />
+          </AuthProvider>
+        </UpdateGate>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

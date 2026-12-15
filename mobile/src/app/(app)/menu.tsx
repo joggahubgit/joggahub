@@ -4,6 +4,8 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Constants from 'expo-constants';
+import * as Application from 'expo-application';
+import * as Updates from 'expo-updates';
 import { Calendar, ChevronRight, CreditCard, Crown, FileText, HelpCircle, Settings, Shield, User } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -105,7 +107,11 @@ export default function MenuScreen() {
         </View>
 
         <View className="px-6 pb-6 items-center">
-          <Text className="text-sm text-gray-400">JoggaHub v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
+          <Text className="text-sm text-gray-400">JoggaHub v{Constants.expoConfig?.version ?? '1.0.0'}{Application.nativeBuildVersion ? ` (${Application.nativeBuildVersion})` : ''}</Text>
+          {/* Atualização pelo ar instalada (some quando o app roda o código da loja) */}
+          {!!Updates.updateId && !Updates.isEmbeddedLaunch && (
+            <Text className="text-xs text-gray-300">Atualização {Updates.updateId.slice(0, 8)}</Text>
+          )}
         </View>
       </ScrollView>
     </View>
