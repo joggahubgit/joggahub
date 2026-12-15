@@ -42,7 +42,7 @@ export default function ResetPassword() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
-    if (password.length < 6) return setError('A senha precisa ter pelo menos 6 caracteres.');
+    if (password.length < 8) return setError('A senha precisa ter pelo menos 8 caracteres.');
     if (password !== confirm) return setError('As senhas não coincidem.');
     setSaving(true);
     const { error: updErr } = await supabase.auth.updateUser({ password });
@@ -109,7 +109,7 @@ export default function ResetPassword() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-violet-600 focus:outline-none"
@@ -121,7 +121,7 @@ export default function ResetPassword() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={confirm}
                 onChange={e => setConfirm(e.target.value)}
                 className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-violet-600 focus:outline-none"

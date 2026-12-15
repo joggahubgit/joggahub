@@ -25,7 +25,7 @@ export default function Settings() {
     if (saving) return;
     setError(null);
     setSuccess(false);
-    if (newPassword.length < 6) return setError('A senha precisa ter pelo menos 6 caracteres.');
+    if (newPassword.length < 8) return setError('A senha precisa ter pelo menos 8 caracteres.');
     if (newPassword !== confirmPassword) return setError('As senhas não coincidem.');
     setSaving(true);
     const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });

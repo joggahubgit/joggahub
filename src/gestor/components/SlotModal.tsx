@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase-gestor';
 import { GESTOR_CAN_MARK_PAID } from '../features';
 import { getMaxPlayersForSport } from '@/app/lib/gameConfig';
 import { formatBRL } from '@/app/lib/classSchedule';
+import { searchPlayers } from '@/lib/playerContacts';
 
 interface Booking {
   id: string;
@@ -165,12 +166,8 @@ export function SlotModal({ slot, courtName, onClose, onRefresh }: Props) {
     if (searchRef.current) clearTimeout(searchRef.current);
     searchRef.current = setTimeout(async () => {
       setSearching(true);
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, name, phone')
-        .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
-        .limit(8);
-      setSearchResults(data ?? []);
+      const data = await searchPlayers(supabase, search);
+      setSearchResults(data.map(p => ({ id: p.id, name: p.name, phone: p.phone ?? '' })));
       setSearching(false);
     }, 300);
     return () => { if (searchRef.current) clearTimeout(searchRef.current); };

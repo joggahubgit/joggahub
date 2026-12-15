@@ -283,7 +283,7 @@ export default function Auth() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={isSignUp ? 'new-password' : 'current-password'}
                   required
-                  minLength={6}
+                  minLength={isSignUp ? 8 : 6}
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   className="w-full pl-4 pr-12 py-3 border-2 border-gray-200 rounded-xl focus:border-violet-600 focus:outline-none"
@@ -298,7 +298,7 @@ export default function Auth() {
                   {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                 </button>
               </div>
-              {isSignUp && <p className="mt-2 text-xs text-gray-500">Use pelo menos 6 caracteres</p>}
+              {isSignUp && <p className="mt-2 text-xs text-gray-500">Use pelo menos 8 caracteres</p>}
               {!isSignUp && (
                 <button
                   type="button"

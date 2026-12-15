@@ -6,6 +6,7 @@ import {
 import { supabase } from '@/lib/supabase-gestor';
 import { bookingPrice } from '@/app/lib/courtPricing';
 import { CourtSportField, useCourtSport } from './CourtSportField';
+import { searchPlayers } from '@/lib/playerContacts';
 
 interface Profile { id: string; name: string; phone: string; }
 
@@ -90,12 +91,8 @@ export function DynamicSlotModal({ courtId, court, courtName, date, hour, priceP
     if (searchRef.current) clearTimeout(searchRef.current);
     searchRef.current = setTimeout(async () => {
       setSearching(true);
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, name, phone')
-        .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
-        .limit(8);
-      setSearchResults(data ?? []);
+      const data = await searchPlayers(supabase, search);
+      setSearchResults(data.map(p => ({ id: p.id, name: p.name, phone: p.phone ?? '' })));
       setSearching(false);
     }, 300);
     return () => { if (searchRef.current) clearTimeout(searchRef.current); };

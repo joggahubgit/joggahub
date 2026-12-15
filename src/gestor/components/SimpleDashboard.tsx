@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { DollarSign, Calendar, Clock, TrendingUp, AlertCircle, ArrowRight, Eye, CheckCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase-gestor';
 import { GESTOR_CAN_MARK_PAID } from '../features';
+import { fetchPlayerPhones } from '@/lib/playerContacts';
 
 interface Props {
   venueId: string;
@@ -67,10 +68,12 @@ export function SimpleDashboard({ venueId, onCreateAvailability, onNavigate }: P
 
       // 4. Profiles for those users
       const userIds = [...new Set(bookingRows.map(b => b.created_by))];
-      const { data: profiles } = await supabase
-        .from('profiles').select('id, name, phone').in('id', userIds);
-      const profileMap: Record<string, { name: string; phone: string }> = {};
-      (profiles ?? []).forEach(p => { profileMap[p.id] = p; });
+      const [{ data: profiles }, phones] = await Promise.all([
+        supabase.from('profiles').select('id, name').in('id', userIds),
+        fetchPlayerPhones(supabase, userIds),
+      ]);
+      const profileMap: Record<string, { name: string; phone?: string }> = {};
+      (profiles ?? []).forEach(p => { profileMap[p.id] = { name: p.name, phone: phones[p.id] }; });
 
       // 5. Fetch linked game court_price for each booking
       const bookingIds = bookingRows.map(b => b.id);

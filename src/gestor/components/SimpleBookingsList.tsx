@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase-gestor';
 import { fetchByIds, fetchPaged } from './pagedQueries';
 import { GESTOR_CAN_MARK_PAID } from '../features';
 import { GestorBookingDetail } from './GestorBookingDetail';
+import { fetchPlayerPhones } from '@/lib/playerContacts';
 
 interface Props { venueId: string; }
 
@@ -69,10 +70,13 @@ export function SimpleBookingsList({ venueId }: Props) {
 
       // 3. Profiles
       const userIds = [...new Set(bookingRows.map(b => b.created_by))];
-      const profiles = await fetchByIds<{ id: string; name: string; phone: string }>(userIds, chunk => supabase
-        .from('profiles').select('id, name, phone').in('id', chunk));
+      const [profiles, phones] = await Promise.all([
+        fetchByIds<{ id: string; name: string }>(userIds, chunk => supabase
+          .from('profiles').select('id, name').in('id', chunk)),
+        fetchPlayerPhones(supabase, userIds),
+      ]);
       const profileMap: Record<string, { name: string; phone: string }> = {};
-      profiles.forEach(p => { profileMap[p.id] = p; });
+      profiles.forEach(p => { profileMap[p.id] = { name: p.name, phone: phones[p.id] ?? '—' }; });
 
       // 4. Combine
       const combined: Booking[] = bookingRows.map(b => ({

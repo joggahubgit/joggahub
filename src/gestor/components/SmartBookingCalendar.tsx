@@ -14,6 +14,7 @@ import { CLASSES_ENABLED } from '@/app/lib/features';
 import { CreateDayUseModal } from './CreateDayUseModal';
 import { ClassDetailModal } from './ClassesPanel';
 import { brNow } from '@/app/lib/wallClock';
+import { fetchPlayerPhones } from '@/lib/playerContacts';
 
 interface Props {
   venueId: string;
@@ -187,9 +188,11 @@ export function SmartBookingCalendar({ venueId, onNavigate, onOpenClass, initial
       const userIds = [...new Set((bookingRows ?? []).map(b => b.created_by).filter(Boolean))];
       const profileMap: Record<string, { name: string; phone: string }> = {};
       if (userIds.length) {
-        const { data: profiles } = await supabase
-          .from('profiles').select('id, name, phone').in('id', userIds);
-        (profiles ?? []).forEach(p => { profileMap[p.id] = p; });
+        const [{ data: profiles }, phones] = await Promise.all([
+          supabase.from('profiles').select('id, name').in('id', userIds),
+          fetchPlayerPhones(supabase, userIds),
+        ]);
+        (profiles ?? []).forEach(p => { profileMap[p.id] = { name: p.name, phone: phones[p.id] ?? '' }; });
       }
 
       const bookingIds = (bookingRows ?? []).map(b => b.id);

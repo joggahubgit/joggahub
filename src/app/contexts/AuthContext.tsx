@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
-import { supabase, type Profile } from '@/lib/supabase'
+import { supabase, PROFILE_COLUMNS, type Profile } from '@/lib/supabase'
 
 interface AuthContextType {
   user: User | null
@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select(PROFILE_COLUMNS)
         .eq('id', userId)
         .single()
       if (!error && data) {
@@ -68,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             id: userId,
             name,
             avatar_url: avatar,
-          }).select().single()
+          }).select(PROFILE_COLUMNS).single()
           if (created) setProfile(created as Profile)
         }
       }

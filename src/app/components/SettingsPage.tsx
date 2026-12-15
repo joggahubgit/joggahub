@@ -21,8 +21,8 @@ export default function SettingsPage() {
     setError(null);
     setSuccess(false);
 
-    if (newPassword.length < 6) {
-      setError('A senha precisa ter pelo menos 6 caracteres.');
+    if (newPassword.length < 8) {
+      setError('A senha precisa ter pelo menos 8 caracteres.');
       return;
     }
     if (newPassword !== confirmPassword) {

@@ -6,6 +6,7 @@ import {
 import { supabase } from '@/lib/supabase-gestor';
 import { GESTOR_CAN_MARK_PAID } from '../features';
 import { AuthorizeLateCancel, inLateCancelWindow } from './AuthorizeLateCancel';
+import { fetchPlayerPhones } from '@/lib/playerContacts';
 
 interface Props {
   bookingId: string;
@@ -91,13 +92,12 @@ export function GestorBookingDetail({ bookingId, onClose, onChanged }: Props) {
 
     let player_name = '—', player_phone = '—';
     if (b.created_by) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('name, phone')
-        .eq('id', b.created_by)
-        .single();
+      const [{ data: profile }, phones] = await Promise.all([
+        supabase.from('profiles').select('name').eq('id', b.created_by).single(),
+        fetchPlayerPhones(supabase, [b.created_by]),
+      ]);
       player_name = profile?.name ?? '—';
-      player_phone = profile?.phone ?? '—';
+      player_phone = phones[b.created_by] ?? '—';
     }
 
     const { data: linkedGame } = await supabase

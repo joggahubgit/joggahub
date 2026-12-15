@@ -13,10 +13,15 @@ export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKe
 })
 
 // ── Types ────────────────────────────────────────────────────
+/** Colunas de profiles que o site pode ler (phone fica de fora — LGPD). */
+export const PROFILE_COLUMNS =
+  'id, name, skill_level, avatar_url, location, preferred_position, dominant_foot, availability, bio, role, onboarding_completed, xp, games_played, created_at, updated_at'
+
 export interface Profile {
   id: string
   name: string | null
-  phone: string | null
+  /** Não vem na leitura do perfil (LGPD): use fetchPlayerPhones em lib/playerContacts. */
+  phone?: string | null
   skill_level: 'beginner' | 'intermediate' | 'advanced' | null
   avatar_url: string | null
   location: string | null

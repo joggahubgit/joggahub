@@ -15,6 +15,7 @@ import GameResultSubmit from './GameResultSubmit';
 import BottomNav from './BottomNav';
 import { wallMs, wallNowMs } from '@/app/lib/wallClock';
 import { formatBRL } from '@/app/lib/classSchedule';
+import { searchPlayers } from '@/lib/playerContacts';
 
 function formatDate(iso: string) {
   const d = new Date(iso + 'T00:00:00');
@@ -324,12 +325,8 @@ export default function OpenGamePage() {
     if (!q.trim()) { setSearchResults([]); return; }
     setSearching(true);
     searchTimer.current = setTimeout(async () => {
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, name, phone')
-        .ilike('name', `%${q}%`)
-        .limit(8);
-      setSearchResults(data ?? []);
+      const data = await searchPlayers(supabase, q);
+      setSearchResults(data.map(p => ({ id: p.id, name: p.name, phone: p.phone ?? undefined })));
       setSearching(false);
     }, 300);
   }

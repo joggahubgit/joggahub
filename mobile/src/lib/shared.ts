@@ -16,3 +16,5 @@ export * from '../../../src/app/lib/courtPricing';
 export * from '../../../src/app/lib/openingHours';
 export * from '../../../src/app/lib/nearby';
 export * from '../../../src/app/lib/authErrors';
+export * from '../../../src/app/lib/privacyContent';
+export * from '../../../src/app/lib/membershipPlans';

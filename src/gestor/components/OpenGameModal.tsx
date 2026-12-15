@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase-gestor';
 import { gameSport, getMinPlayersForSport } from '@/app/lib/gameConfig';
 import { AuthorizeLateCancel, inLateCancelWindow } from './AuthorizeLateCancel';
 import { formatBRL } from '@/app/lib/classSchedule';
+import { fetchPlayerPhones } from '@/lib/playerContacts';
 
 interface Props {
   gameId: string;
@@ -114,8 +115,11 @@ export function OpenGameModal({ gameId, slotId, courtName, onClose, onRefresh }:
       const profileIds = playerRows.map(p => p.player_id).filter(Boolean);
       let profileMap: Record<string, any> = {};
       if (profileIds.length) {
-        const { data: profiles } = await supabase.from('profiles').select('id, phone, avatar_url').in('id', profileIds);
-        (profiles ?? []).forEach(p => { profileMap[p.id] = p; });
+        const [{ data: profiles }, phones] = await Promise.all([
+          supabase.from('profiles').select('id, avatar_url').in('id', profileIds),
+          fetchPlayerPhones(supabase, profileIds),
+        ]);
+        (profiles ?? []).forEach(p => { profileMap[p.id] = { ...p, phone: phones[p.id] }; });
       }
 
       setPlayers(playerRows.map(p => ({
