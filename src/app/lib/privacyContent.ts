@@ -27,6 +27,7 @@ export const PRIVACY_DATA_COLLECTED: { icon: PrivacyIcon; title: string; items: 
       'Reservas, partidas, aulas, day use e planos de clube',
       'Resultados, avaliações e nível de jogo',
       'Mensagens no chat das partidas',
+      'Denúncias e bloqueios que você fizer. A denúncia guarda uma cópia da mensagem denunciada para a análise da equipe.',
       'Localização, só se você permitir: usada no seu aparelho para ordenar jogos e clubes por distância e preencher sua cidade. Não guardamos sua posição.',
     ],
   },

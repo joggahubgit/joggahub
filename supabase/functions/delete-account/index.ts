@@ -71,6 +71,7 @@ serve(async (req) => {
     if (files?.length) await db.storage.from('avatars').remove(files.map((f: { name: string }) => `${userId}/${f.name}`));
 
     await db.from('follows').delete().or(`follower_id.eq.${userId},following_id.eq.${userId}`);
+    await db.from('user_blocks').delete().or(`blocker_id.eq.${userId},blocked_id.eq.${userId}`);
     await db.from('notifications').delete().eq('user_id', userId);
 
     // ── Delete outright when nothing references the user ──

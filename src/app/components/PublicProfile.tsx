@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, MapPin, Target,
-  Clock, Calendar, Loader2, UserPlus, UserCheck, BadgeCheck,
+  Clock, Calendar, Loader2, UserPlus, UserCheck, BadgeCheck, Flag, Ban,
 } from 'lucide-react';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
@@ -10,6 +10,9 @@ import PlayerStatsSection from './PlayerStatsSection';
 import { SportTabs } from './SportTabs';
 import { mainTeamSport } from '@/app/lib/gameConfig';
 import BottomNav from './BottomNav';
+import ReportDialog from './moderation/ReportDialog';
+import { fetchBlockedIds, setBlocked } from '@/lib/moderation';
+import { BLOCK_EXPLANATION } from '@/app/lib/moderation';
 import { POSITION_LABELS, FOOT_LABELS, DAY_LABELS, PERIOD_LABELS, profileCompleteness } from '@/app/lib/profileFields';
 
 interface PublicProfileData {
@@ -36,6 +39,28 @@ export default function PublicProfile() {
   const [followerCount, setFollowerCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const [ratingSport, setRatingSport] = useState('futevolei');
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  useEffect(() => {
+    if (id && viewer) fetchBlockedIds(supabase).then(ids => setIsBlocked(ids.has(id)));
+  }, [id, viewer?.id]);
+
+  async function toggleBlock() {
+    if (!id || !viewer || blockBusy) return;
+    const next = !isBlocked;
+    if (next && !window.confirm(`Bloquear ${profile?.name ?? 'este jogador'}? ${BLOCK_EXPLANATION}`)) return;
+    setBlockBusy(true);
+    try {
+      await setBlocked(supabase, viewer.id, id, next);
+      setIsBlocked(next);
+    } catch (e) {
+      window.alert((e as Error).message);
+    } finally {
+      setBlockBusy(false);
+    }
+  }
 
   useEffect(() => {
     // Viewing your own row in the ranking should land on the real (editable) profile.
@@ -265,6 +290,18 @@ export default function PublicProfile() {
           </div>
         </div>
       )}
+
+      {viewer && id && profile && (
+        <div className="mx-5 mt-2 mb-24 flex gap-3">
+          <button onClick={() => setReportOpen(true)} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-red-600 hover:bg-red-50">
+            <Flag className="w-4 h-4" /> Denunciar
+          </button>
+          <button onClick={toggleBlock} disabled={blockBusy} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+            <Ban className="w-4 h-4" /> {isBlocked ? 'Desbloquear' : 'Bloquear'}
+          </button>
+        </div>
+      )}
+      {reportOpen && id && <ReportDialog target={{ reportedUserId: id, name: profile?.name ?? 'Jogador' }} onClose={() => setReportOpen(false)} />}
 
       <BottomNav />
     </div>

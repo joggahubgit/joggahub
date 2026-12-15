@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Send, Loader2 } from 'lucide-react';
+import { ArrowLeft, Send, Loader2, MoreHorizontal, Flag, Ban } from 'lucide-react';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { wallDate, wallTime } from '@/app/lib/wallClock';
 import { SPORT_LABELS } from './dayuse/dayUse';
+import ReportDialog from './moderation/ReportDialog';
+import { fetchBlockedIds, setBlocked } from '@/lib/moderation';
+import { BLOCK_EXPLANATION } from '@/app/lib/moderation';
 
 interface ChatMessage {
   id: string;
@@ -66,6 +69,30 @@ export default function GameChat() {
   const [error, setError] = useState('');
   const [gameLabel, setGameLabel] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Denunciar e bloquear
+  const [blocked, setBlockedIds] = useState<Set<string>>(new Set());
+  const [actionsFor, setActionsFor] = useState<ChatMessage | null>(null);
+  const [reporting, setReporting] = useState<ChatMessage | null>(null);
+  const [blockError, setBlockError] = useState('');
+
+  useEffect(() => { if (user) fetchBlockedIds(supabase).then(setBlockedIds); }, [user?.id]);
+
+  async function blockSender(m: ChatMessage) {
+    if (!user) return;
+    const name = senders[m.sender_id]?.name ?? 'este jogador';
+    if (!window.confirm(`Bloquear ${name}? ${BLOCK_EXPLANATION}`)) return;
+    setBlockError('');
+    try {
+      await setBlocked(supabase, user.id, m.sender_id, true);
+      setBlockedIds(prev => new Set(prev).add(m.sender_id));
+    } catch (e) {
+      setBlockError((e as Error).message);
+    }
+    setActionsFor(null);
+  }
+
+  const visible = messages.filter(m => !blocked.has(m.sender_id));
+  const hiddenCount = messages.length - visible.length;
 
   useEffect(() => {
     if (!id) return;
@@ -159,10 +186,10 @@ export default function GameChat() {
           <div className="flex items-center justify-center py-10">
             <Loader2 className="w-5 h-5 text-gray-400 animate-spin" />
           </div>
-        ) : messages.length === 0 ? (
+        ) : visible.length === 0 ? (
           <p className="text-sm text-gray-400 text-center py-10">Nenhuma mensagem ainda. Comece a conversa!</p>
         ) : (
-          messages.map(m => {
+          visible.map(m => {
             const mine = m.sender_id === user?.id;
             const sender = senders[m.sender_id];
             return (
@@ -181,14 +208,42 @@ export default function GameChat() {
                   <p className="text-sm whitespace-pre-wrap break-words">{m.body}</p>
                   <p className={`text-[10px] mt-1 ${mine ? 'text-violet-200' : 'text-gray-400'}`}>{formatTime(m.created_at)}</p>
                 </div>
+                {!mine && (
+                  <button onClick={() => setActionsFor(m)} aria-label="Denunciar ou bloquear" className="self-center p-1 text-gray-300 hover:text-gray-500">
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             );
           })
         )}
+        {hiddenCount > 0 && (
+          <p className="text-[11px] text-gray-400 text-center">{hiddenCount === 1 ? '1 mensagem oculta' : `${hiddenCount} mensagens ocultas`} de pessoas que você bloqueou</p>
+        )}
         <div ref={bottomRef} />
       </div>
 
-      {error && <p className="px-4 text-xs text-red-600 mb-1">{error}</p>}
+      {(error || blockError) && <p className="px-4 text-xs text-red-600 mb-1">{error || blockError}</p>}
+
+      {actionsFor && (
+        <div className="fixed inset-0 z-40 bg-black/40 flex items-end sm:items-center justify-center" onClick={() => setActionsFor(null)}>
+          <div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-3 space-y-1" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+            <button onClick={() => { setReporting(actionsFor); setActionsFor(null); }} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-gray-50 text-left">
+              <Flag className="w-4 h-4 text-red-600" /><span className="text-sm font-medium text-gray-900">Denunciar mensagem</span>
+            </button>
+            <button onClick={() => blockSender(actionsFor)} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-gray-50 text-left">
+              <Ban className="w-4 h-4 text-gray-600" /><span className="text-sm font-medium text-gray-900">Bloquear {senders[actionsFor.sender_id]?.name ?? 'jogador'}</span>
+            </button>
+            <button onClick={() => setActionsFor(null)} className="w-full px-4 py-3 rounded-xl text-sm font-semibold text-gray-500 hover:bg-gray-50">Cancelar</button>
+          </div>
+        </div>
+      )}
+      {reporting && (
+        <ReportDialog
+          target={{ messageId: reporting.id, reportedUserId: reporting.sender_id, name: senders[reporting.sender_id]?.name ?? 'Jogador' }}
+          onClose={() => setReporting(null)}
+        />
+      )}
 
       <div className="border-t border-gray-200 bg-white px-4 py-3 flex items-center gap-2 flex-shrink-0">
         <input

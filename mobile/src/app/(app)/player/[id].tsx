@@ -5,12 +5,13 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BadgeCheck, MapPin, Target, UserCheck, UserPlus } from 'lucide-react-native';
+import { ArrowLeft, BadgeCheck, Ban, Flag, MapPin, Target, UserCheck, UserPlus } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { fetchProfileCounts, fetchRatings } from '@/features/profile/api';
 import { fetchIsFollowing, fetchPublicProfile, setFollowing } from '@/features/profile/publicApi';
 import { SportTabs } from '@/components/SportTabs';
+import { askAndReport, confirmBlock, fetchBlockedIds, setBlocked } from '@/features/moderation/api';
 import { PlayerStatsSection } from '@/features/profile/PlayerStatsSection';
 import { GameCountsGrid, GameInfoRows } from '@/features/profile/GameInfoRows';
 import { FOOT_LABELS, mainTeamSport, POSITION_LABELS, profileCompleteness } from '@/lib/shared';
@@ -31,6 +32,9 @@ export default function PublicProfile() {
   const [busy, setBusy] = useState(false);
   const [followOverride, setIsFollowing] = useState<boolean | null>(null);
   const isFollowing = followOverride ?? followQ.data ?? false;
+  const blockedQ = useQuery({ queryKey: ['blocked', viewerId], queryFn: fetchBlockedIds, enabled: !!id && id !== viewerId });
+  const isBlocked = (blockedQ.data ?? []).includes(id);
+  const [blockBusy, setBlockBusy] = useState(false);
 
   // Your own row in the ranking opens the editable profile, like the web.
   if (id === viewerId) return <Redirect href="/profile" />;
@@ -174,6 +178,31 @@ export default function PublicProfile() {
             <GameInfoRows position={position} foot={foot} availability={avail} />
           </View>
         )}
+
+        <View className="mx-5 mt-2 flex-row gap-3">
+          <Pressable
+            onPress={() => askAndReport({ reportedUserId: id, title: `Denunciar ${name}` })}
+            accessibilityRole="button"
+            className="flex-1 flex-row items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 bg-white active:bg-red-50"
+          >
+            <Flag size={16} color={palette.red['600']} />
+            <Text className="text-sm font-semibold text-red-600">Denunciar</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              if (blockBusy) return;
+              const refresh = () => qc.invalidateQueries({ queryKey: ['blocked', viewerId] });
+              if (!isBlocked) return confirmBlock(viewerId, id, name, refresh);
+              setBlockBusy(true);
+              setBlocked(viewerId, id, false).then(refresh).catch(() => {}).finally(() => setBlockBusy(false));
+            }}
+            accessibilityRole="button"
+            className={`flex-1 flex-row items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 bg-white active:bg-gray-50 ${blockBusy ? 'opacity-60' : ''}`}
+          >
+            <Ban size={16} color={palette.gray['700']} />
+            <Text className="text-sm font-semibold text-gray-700">{isBlocked ? 'Desbloquear' : 'Bloquear'}</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </View>
   );
