@@ -18,6 +18,8 @@ const config: ExpoConfig = {
     // Separate IDs let dev and prod builds live side by side on one device.
     bundleIdentifier: isProd ? BUNDLE_ID : `${BUNDLE_ID}.${appEnv}`,
     supportsTablet: false,
+    // Só pede a permissão "Entrar com a Apple" nos builds com o login social ligado.
+    usesAppleSignIn: process.env.EXPO_PUBLIC_SOCIAL_LOGIN === 'true',
     infoPlist: {
       // Only standard HTTPS/TLS: skips the export-compliance question on every upload.
       ITSAppUsesNonExemptEncryption: false,

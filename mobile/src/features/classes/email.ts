@@ -13,7 +13,7 @@ export async function sendClassEmail(classId: string, sessionId: string, schedul
     const { data: { user } } = await supabase.auth.getUser();
     if (!user?.email) return;
     const [{ data: c }, { data: s }, { data: e }] = await Promise.all([
-      supabase.from('classes').select('sport_type, title, coach_name, venues(name), courts(name)').eq('id', classId).maybeSingle(),
+      supabase.from('classes').select('kind, sport_type, title, coach_name, venues(name), courts(name)').eq('id', classId).maybeSingle(),
       supabase.from('class_sessions').select('starts_at, ends_at').eq('class_id', classId).order('starts_at'),
       supabase.from('class_enrollments').select('amount_paid, service_fee, payment_held').eq('stripe_session_id', sessionId).maybeSingle(),
     ]);
@@ -21,7 +21,9 @@ export async function sendClassEmail(classId: string, sessionId: string, schedul
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cls = c as any;
     const first = s?.[0]?.starts_at;
+    const dayUse = cls.kind === 'day_use';
     const html = classEnrolledEmail({
+      dayUse,
       held: !!e?.payment_held,
       holdOn: scheduledHoldAt ? wallDateTimeLabel(scheduledHoldAt) : undefined,
       chargeAt: first ? wallDateTimeLabel(first, CLASS_CAPTURE_HOURS) : undefined,
@@ -35,7 +37,7 @@ export async function sendClassEmail(classId: string, sessionId: string, schedul
       total: (Number(e?.amount_paid ?? 0) + Number(e?.service_fee ?? 0)).toFixed(2).replace('.', ','),
     });
     await supabase.functions.invoke('send-notification-email', {
-      body: { to: user.email, subject: 'Inscrição confirmada no JoggaHub 🎓', html },
+      body: { to: user.email, subject: dayUse ? 'Você está no day use! 🏐' : 'Inscrição confirmada no JoggaHub 🎓', html },
     });
   } catch (err) {
     console.warn('[class email]', err);

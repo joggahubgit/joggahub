@@ -1,19 +1,20 @@
 // Port of src/app/components/classes/ClassDetailPage.tsx (web).
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, CalendarDays, CheckCircle, GraduationCap, Info, MapPin, Users } from 'lucide-react-native';
+import { ArrowLeft, CalendarDays, CheckCircle, GraduationCap, Info, MapPin, Users } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { SportStrip, SportTag } from '@/components/SportTag';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   LEAVE_REFUND_HOURS, fetchClassPage, leaveClass, startClassCheckout, wallMs, wallNowMs,
 } from '@/features/classes/api';
-import { CLASS_ENROLL_CUTOFF_HOURS, classLevelLabel, classPaymentPlan, classServiceFee, formatBRL, formatSessionDate } from '@/lib/shared';
+import { CLASS_ENROLL_CUTOFF_HOURS, classLevelLabel, classPaymentPlan, formatBRL, formatSessionDate } from '@/lib/shared';
 import { confirmAction } from '@/lib/confirm';
 import { ScheduledStatusBanner, useMyScheduledPayment } from '@/features/payments/scheduled';
+import { DueLessonsBanner, PlanLine, priceWithPlan, useClassPlan } from '@/features/memberships/PlanCoverage';
 import palette from '../../../../tailwind.palette';
 
 export default function ClassDetailScreen() {
@@ -25,7 +26,8 @@ export default function ClassDetailScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const { payment: myScheduled, refresh: refreshScheduled } = useMyScheduledPayment({ classId: id }, notice);
+  const { payment: myScheduled, refresh: refreshScheduled } = useMyScheduledPayment({ classId: id }, q.data?.enrollment?.status);
+  const cover = useClassPlan(id, userId, q.data?.enrollment, q.isSuccess);
 
   function goBack() {
     if (router.canGoBack()) router.back();
@@ -46,6 +48,8 @@ export default function ClassDetailScreen() {
     );
   }
 
+  if (cls.kind === 'day_use') return <Redirect href={{ pathname: '/day-use/[id]', params: { id: cls.id } }} />;
+
   const { sessions, enrollment } = q.data!;
   const enrolled = enrollment?.status === 'active';
   const firstStart = sessions[0]?.starts_at;
@@ -53,20 +57,26 @@ export default function ClassDetailScreen() {
   const enrollOpen = !!firstStart && wallMs(firstStart) - CLASS_ENROLL_CUTOFF_HOURS * 3600_000 > now;
   const canLeaveWithRefund = !!firstStart && wallMs(firstStart) - LEAVE_REFUND_HOURS * 3600_000 > now;
   const left = cls.capacity - cls.enrolled_count;
-  const fee = classServiceFee(Number(cls.price));
-  const total = Number(cls.price) + fee;
+  const { free, covered, price, fee, total } = priceWithPlan(Number(cls.price), cover.quote);
+  const paid = enrolled ? Number(enrollment!.amount_paid) + Number(enrollment!.service_fee) : 0;
+  const inPlan = new Set(enrolled
+    ? cover.usage.filter(u => !u.lapsed_at).map(u => u.session_id)
+    : cover.quote?.sessions.filter(s => s.covered).map(s => s.id));
   const cancelled = cls.status !== 'active';
   const showBar = !enrolled && !cancelled;
   const plan = firstStart ? classPaymentPlan(firstStart, now) : null;
 
   async function enroll() {
+    if (busy || !cover.ready) return;
     setBusy(true);
     setError('');
     try {
-      const outcome = await startClassCheckout(cls!.id);
-      if (outcome === 'cancelled') q.refetch();
+      const outcome = await startClassCheckout(cls!.id, { covered: cover.quote?.covered ?? 0 });
+      if (outcome === 'enrolled') setNotice('Inscrição confirmada pelo seu plano. Nada foi cobrado.');
+      qc.invalidateQueries();
     } catch (e) {
       setError((e as Error).message);
+      cover.refresh();
     } finally {
       setBusy(false);
     }
@@ -75,9 +85,12 @@ export default function ClassDetailScreen() {
   function leave() {
     confirmAction({
       title: 'Desistir do curso?',
-      message: enrollment?.payment_held
-        ? 'Você perde a vaga e a reserva no seu cartão é liberada. Nada é cobrado.'
-        : 'Você perde a vaga e recebe o valor total de volta no cartão.',
+      message: (paid === 0
+        ? 'Você perde a vaga.'
+        : enrollment?.payment_held
+          ? 'Você perde a vaga e a reserva no seu cartão é liberada. Nada é cobrado.'
+          : 'Você perde a vaga e recebe o valor total de volta no cartão.')
+        + (inPlan.size > 0 ? ' As aulas voltam para o saldo do seu plano.' : ''),
       confirmText: 'Desistir',
       destructive: true,
       onConfirm: async () => {
@@ -85,9 +98,10 @@ export default function ClassDetailScreen() {
         setError('');
         try {
           const r = await leaveClass(enrollment!.id);
-          setNotice(enrollment!.payment_held
+          setNotice((enrollment!.payment_held
             ? 'Inscrição cancelada. A reserva no seu cartão foi liberada, nada foi cobrado.'
-            : r.refunded ? 'Inscrição cancelada. O valor total foi reembolsado no seu cartão.' : 'Inscrição cancelada.');
+            : r.refunded ? 'Inscrição cancelada. O valor total foi reembolsado no seu cartão.' : 'Inscrição cancelada.')
+            + (r.plan ? ' As aulas voltaram para o saldo do seu plano.' : ''));
           qc.invalidateQueries();
         } catch (e) {
           setError((e as Error).message);
@@ -101,7 +115,7 @@ export default function ClassDetailScreen() {
   return (
     <View className="flex-1 bg-gray-50">
       <ScrollView
-        contentContainerStyle={{ paddingBottom: showBar ? 210 : 40 }}
+        contentContainerStyle={{ paddingBottom: showBar ? 250 : 40 }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor="#ffffff" />}
       >
         <SafeAreaView edges={['top']} className="bg-violet-600 rounded-b-3xl">
@@ -127,20 +141,26 @@ export default function ClassDetailScreen() {
               <Text className="text-green-800 text-sm flex-1">{notice}</Text>
             </View>
           )}
-          <ScheduledStatusBanner payment={myScheduled} onPaid={refreshScheduled} />
           {enrolled && (
             <View className="bg-violet-50 border border-violet-200 rounded-2xl p-4 flex-row gap-3">
               <CheckCircle size={20} color={palette.violet['600']} />
               <View className="flex-1">
                 <Text className="font-semibold text-violet-900 text-base">Você está inscrito</Text>
                 <Text className="text-sm text-violet-700">
-                  {enrollment!.payment_held && plan
-                    ? <>{formatBRL(Number(enrollment!.amount_paid) + Number(enrollment!.service_fee))} reservado no seu cartão. Cobrado só em <Text className="text-sm font-bold text-violet-700">{plan.chargeAt}</Text>.</>
-                    : <>Pago {formatBRL(Number(enrollment!.amount_paid) + Number(enrollment!.service_fee))}. Até a primeira aula!</>}
+                  {myScheduled
+                    ? <>Inscrição garantida com o cartão salvo.</>
+                    : paid === 0
+                      ? enrollment!.due_lessons ? <>{inPlan.size} de {cls.lesson_count} aulas no seu plano.</> : <>Incluído no seu plano. Até a primeira aula!</>
+                      : enrollment!.payment_held && plan
+                        ? <>{formatBRL(paid)} reservado no seu cartão. Cobrado só em <Text className="text-sm font-bold text-violet-700">{plan.chargeAt}</Text>.</>
+                        : <>Pago {formatBRL(paid)}. Até a primeira aula!</>}
+                  {paid > 0 && inPlan.size > 0 && <> {inPlan.size === 1 ? '1 aula está' : `${inPlan.size} aulas estão`} no seu plano.</>}
                 </Text>
               </View>
             </View>
           )}
+          {enrolled && <ScheduledStatusBanner payment={myScheduled} onPaid={refreshScheduled} />}
+          {enrolled && <DueLessonsBanner enrollment={enrollment!} dayUse={false} />}
 
           <View className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
             <SportStrip sport={cls.sport_type} large />
@@ -179,6 +199,9 @@ export default function ClassDetailScreen() {
               <View key={s.id} className={`flex-row items-center py-2 ${i ? 'border-t border-gray-100' : ''}`}>
                 <Text className="text-sm text-gray-500 w-16">Aula {i + 1}</Text>
                 <Text className="flex-1 text-sm font-medium text-gray-900 capitalize">{formatSessionDate(s.starts_at.substring(0, 10))}</Text>
+                {inPlan.has(s.id) && (
+                  <View className="mr-2 px-2 py-0.5 rounded-full bg-violet-100"><Text className="text-[10px] font-bold text-violet-700">No plano</Text></View>
+                )}
                 <Text className="text-sm text-gray-600">{s.starts_at.substring(11, 16)}–{s.ends_at.substring(11, 16)}</Text>
               </View>
             ))}
@@ -210,7 +233,7 @@ export default function ClassDetailScreen() {
             )
           )}
 
-          {!!error && (
+          {!!error && !showBar && (
             <View className="bg-red-50 border border-red-200 rounded-2xl p-4">
               <Text className="text-red-700 text-sm">{error}</Text>
             </View>
@@ -221,6 +244,10 @@ export default function ClassDetailScreen() {
       {showBar && (
         <SafeAreaView edges={['bottom']} className="absolute bottom-0 left-0 right-0 bg-white border-t border-gray-200">
           <View className="px-6 py-4">
+            {/* Junto do botão: no fim da página ficaria escondido atrás desta barra */}
+            {!!error && (
+              <View className="mb-3 bg-red-50 border border-red-200 rounded-xl px-3 py-2"><Text className="text-red-700 text-sm">{error}</Text></View>
+            )}
             {left <= 0 ? (
               <Text className="text-center text-sm font-semibold text-gray-500 py-2">Curso lotado</Text>
             ) : !enrollOpen ? (
@@ -229,19 +256,23 @@ export default function ClassDetailScreen() {
               <>
                 <SportTag sport={cls.sport_type} />
                 <View className="flex-row items-baseline justify-between mt-1 mb-2">
-                  <Text className="text-sm text-gray-500">Curso {formatBRL(Number(cls.price))} + taxa {formatBRL(fee)}</Text>
+                  <Text className="text-sm text-gray-500">{free ? 'Curso no seu plano' : `${covered > 0 ? 'Aulas fora do plano' : 'Curso'} ${formatBRL(price)} + taxa ${formatBRL(fee)}`}</Text>
                   <Text className="text-lg font-bold text-gray-900">{formatBRL(total)}</Text>
                 </View>
+                <PlanLine quote={cover.quote} />
                 {plan && (
                   <Text className="text-xs text-gray-500 mb-2">
-                    {plan.hold
+                    {free ? <>Desistindo até <Text className="text-xs font-bold text-gray-700">{plan.leaveUntil}</Text>, as aulas voltam para o seu saldo.</> : plan.hold
                       ? <>O valor fica reservado no cartão e só é cobrado em <Text className="text-xs font-bold text-gray-700">{plan.chargeAt}</Text>. Desistência sem custo até {plan.leaveUntil}.</>
                       : <>Nada é cobrado agora: seu cartão fica salvo. Em <Text className="text-xs font-bold text-gray-700">{plan.holdOn}</Text> reservamos o valor e ele é cobrado em {plan.chargeAt}. Desistência sem custo até {plan.leaveUntil}.</>}
                   </Text>
                 )}
-                <Pressable onPress={enroll} disabled={busy} className={`bg-violet-600 py-3.5 rounded-xl items-center ${busy ? 'opacity-60' : ''}`}>
-                  {busy ? <ActivityIndicator color="#ffffff" /> : <Text className="text-white font-bold text-base">Inscrever-se · {formatBRL(total)}</Text>}
+                <Pressable onPress={enroll} disabled={busy || !cover.ready} accessibilityRole="button" className={`bg-violet-600 py-3.5 rounded-xl items-center ${busy || !cover.ready ? 'opacity-60' : ''}`}>
+                  {busy ? <ActivityIndicator color="#ffffff" /> : <Text className="text-white font-bold text-base">{free ? 'Inscrever-se com o plano' : `Inscrever-se · ${formatBRL(total)}`}</Text>}
                 </Pressable>
+                {cover.failed && (
+                  <Pressable onPress={cover.refresh} hitSlop={8}><Text className="mt-2 text-xs text-red-600">Não foi possível conferir seu plano. Toque para tentar de novo.</Text></Pressable>
+                )}
               </>
             )}
           </View>

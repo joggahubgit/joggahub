@@ -8,6 +8,8 @@ import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { CLASSES_ENABLED } from '@/lib/features';
+import { readFnError } from '@/lib/fnError';
+import type { DueFields } from '@/features/memberships/api';
 
 export interface ClassCard {
   id: string;
@@ -26,13 +28,14 @@ export interface ClassCard {
 }
 
 export interface ClassFull extends ClassCard {
+  kind: string;
   description: string | null;
   status: string;
   venues: { name: string; city: string | null; address: string | null } | null;
 }
 
 export interface ClassSession { id: string; starts_at: string; ends_at: string }
-export interface MyEnrollment { id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number; payment_held: boolean }
+export interface MyEnrollment extends DueFields { id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number; payment_held: boolean }
 
 const CARD_FIELDS =
   'id, title, coach_name, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, venues(name, city), courts(name)';
@@ -63,14 +66,14 @@ export async function fetchOpenClasses(): Promise<ClassCard[]> {
     .select(CARD_FIELDS.replace('venues(name, city)', 'venues!inner(name, city, is_public)'))
     .eq('venues.is_public', true)
     .in('sport_type', ACTIVE_SPORTS)
-    .eq('status', 'active').gte('end_date', todayStr()).order('start_date');
+    .eq('kind', 'course').eq('status', 'active').gte('end_date', todayStr()).order('start_date');
   if (error) throw error;
   return (data as unknown as ClassCard[]) ?? [];
 }
 
 export async function fetchCourtClasses(courtId: string): Promise<ClassCard[]> {
   const { data, error } = await supabase.from('classes').select(CARD_FIELDS)
-    .eq('court_id', courtId).eq('status', 'active').gte('end_date', todayStr()).order('start_date');
+    .eq('court_id', courtId).eq('kind', 'course').eq('status', 'active').gte('end_date', todayStr()).order('start_date');
   if (error) throw error;
   return (data as unknown as ClassCard[]) ?? [];
 }
@@ -83,10 +86,10 @@ export async function fetchMyActiveClassIds(userId: string): Promise<Set<string>
 export async function fetchClassPage(id: string, userId: string) {
   const [{ data: c, error }, { data: s }, { data: e }] = await Promise.all([
     supabase.from('classes')
-      .select('id, title, coach_name, description, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, venues(name, city, address), courts(name)')
+      .select('id, kind, title, coach_name, description, level, sport_type, capacity, enrolled_count, price, lesson_count, start_date, end_date, status, venues(name, city, address), courts(name)')
       .eq('id', id).maybeSingle(),
     supabase.from('class_sessions').select('id, starts_at, ends_at').eq('class_id', id).order('starts_at'),
-    supabase.from('class_enrollments').select('id, status, refunded, amount_paid, service_fee, payment_held')
+    supabase.from('class_enrollments').select('id, status, refunded, amount_paid, service_fee, payment_held, due_lessons, due_amount, due_deadline')
       .eq('class_id', id).eq('player_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (error) throw error;
@@ -102,13 +105,13 @@ export async function fetchClassPage(id: string, userId: string) {
 export interface UpcomingClass {
   sport: string;
   classId: string; title: string; coach: string; venueName: string; courtName: string;
-  startsAt: string; endsAt: string; lessonNumber: number; lessonCount: number;
+  startsAt: string; endsAt: string; lessonNumber: number; lessonCount: number; dayUse: boolean;
 }
 
 export async function fetchUpcomingClasses(userId: string): Promise<UpcomingClass[]> {
   if (!CLASSES_ENABLED) return [];
   const { data: enr } = await supabase.from('class_enrollments')
-    .select('class_id, classes(id, sport_type, title, coach_name, status, venues(name), courts(name))')
+    .select('class_id, classes(id, kind, sport_type, title, coach_name, status, venues(name), courts(name))')
     .eq('player_id', userId).eq('status', 'active');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const active = (enr ?? []).map((e: any) => e.classes).filter((c: any) => c?.status === 'active');
@@ -127,7 +130,7 @@ export async function fetchUpcomingClasses(userId: string): Promise<UpcomingClas
       classId: c.id, title: c.title, coach: c.coach_name,
       venueName: c.venues?.name ?? '', courtName: c.courts?.name ?? '',
       startsAt: list[idx].starts_at, endsAt: list[idx].ends_at,
-      lessonNumber: idx + 1, lessonCount: list.length, sport: c.sport_type ?? '',
+      lessonNumber: idx + 1, lessonCount: list.length, dayUse: c.kind === 'day_use', sport: c.sport_type ?? '',
     });
   }
   return out;
@@ -137,40 +140,36 @@ export async function fetchUpcomingClasses(userId: string): Promise<UpcomingClas
 
 export interface MyClassRow {
   id: string; status: string; refunded: boolean; amount_paid: number; service_fee: number;
-  classes: { id: string; sport_type: string; title: string; lesson_count: number; start_date: string; end_date: string; status: string; venues: { name: string } | null } | null;
+  classes: { id: string; kind: string; sport_type: string; title: string; lesson_count: number; start_date: string; end_date: string; status: string; venues: { name: string } | null } | null;
 }
 
 export async function fetchMyClasses(userId: string): Promise<MyClassRow[]> {
   if (!CLASSES_ENABLED) return [];
   const { data } = await supabase.from('class_enrollments')
-    .select('id, status, refunded, amount_paid, service_fee, classes(id, sport_type, title, lesson_count, start_date, end_date, status, venues(name))')
+    .select('id, status, refunded, amount_paid, service_fee, classes(id, kind, sport_type, title, lesson_count, start_date, end_date, status, venues(name))')
     .eq('player_id', userId).order('created_at', { ascending: false });
   return ((data as unknown as MyClassRow[]) ?? []).filter(r => r.classes);
 }
 
 // ── Pagamento e desistência ─────────────────────────────────────────────────
 
-async function readFnError(error: unknown, fallback: string) {
-  const ctx = (error as { context?: Response }).context;
-  try {
-    const body = ctx ? await ctx.json() : null;
-    if (body?.error) return String(body.error);
-  } catch { /* not JSON */ }
-  return error instanceof Error ? error.message : fallback;
-}
-
 /**
  * Abre o Checkout do Stripe no navegador do sistema (como as reservas). Volta por
  * joggahub://aulas/pagamento (ou exp://…/--/aulas/pagamento no Expo Go), que
- * confirma a inscrição com o servidor.
+ * confirma a inscrição com o servidor. covered = aulas que a tela mostrou como
+ * incluídas no plano (o servidor confere); se o plano cobre tudo, não há
+ * pagamento e a inscrição já sai pronta ('enrolled').
  */
-export async function startClassCheckout(classId: string): Promise<'opened-success' | 'cancelled'> {
+export async function startClassCheckout(
+  classId: string, { covered, dayUse }: { covered: number; dayUse?: boolean },
+): Promise<'opened-success' | 'cancelled' | 'enrolled'> {
   const successUrl = Linking.createURL('aulas/pagamento');
-  const cancelUrl = Linking.createURL(`aulas/${classId}`);
+  const cancelUrl = Linking.createURL(`${dayUse ? 'day-use' : 'aulas'}/${classId}`);
   const { data, error } = await supabase.functions.invoke('create-class-checkout-session', {
-    body: { classId, successUrl, cancelUrl },
+    body: { classId, successUrl, cancelUrl, covered },
   });
   if (error) throw new Error(await readFnError(error, 'Não foi possível iniciar o pagamento.'));
+  if (data?.enrolled) return 'enrolled';
   if (!data?.url) throw new Error('Não foi possível abrir o pagamento.');
 
   const result = await WebBrowser.openAuthSessionAsync(data.url, Linking.createURL(''));
@@ -181,8 +180,8 @@ export async function startClassCheckout(classId: string): Promise<'opened-succe
   return 'opened-success';
 }
 
-export async function leaveClass(enrollmentId: string): Promise<{ refunded: boolean }> {
+export async function leaveClass(enrollmentId: string): Promise<{ refunded: boolean; plan: boolean }> {
   const { data, error } = await supabase.functions.invoke('leave-class', { body: { enrollmentId } });
   if (error) throw new Error(await readFnError(error, 'Não foi possível cancelar sua inscrição.'));
-  return { refunded: !!data?.refunded };
+  return { refunded: !!data?.refunded, plan: !!data?.plan };
 }

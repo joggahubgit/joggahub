@@ -5,7 +5,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BadgeCheck, Calendar, Camera, Edit2, LogOut, MapPin, Settings, Target } from 'lucide-react-native';
+import { ArrowLeft, BadgeCheck, Calendar, Camera, Crown, Edit2, LogOut, MapPin, Settings, Target } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { declareInitialRating, fetchRatings, fetchProfileCounts, pickAndUploadAvatar, type SportRating } from '@/features/profile/api';
@@ -15,11 +15,13 @@ import { AdjustLevelCard, ProfileCompletenessCard } from '@/features/profile/Pro
 import { GameCountsGrid, GameInfoRows } from '@/features/profile/GameInfoRows';
 import { FOOT_LABELS, mainTeamSport, POSITION_LABELS, teamSportLabel, teamSportName, profileCompleteness } from '@/lib/shared';
 import { LevelQuiz, emptyQuizAnswers, type QuizAnswers } from '@/features/profile/LevelQuiz';
+import { useHasMembership } from '@/features/memberships/api';
 import palette from '../../../../tailwind.palette';
 
 export default function Profile() {
   const { profile, session, signOut, refreshProfile } = useAuth();
   const userId = session!.user.id;
+  const hasMembership = useHasMembership(userId);
   const qc = useQueryClient();
   const counts = useQuery({ queryKey: ['profileCounts', userId], queryFn: () => fetchProfileCounts(userId) });
   const ratingQ = useQuery({ queryKey: ['ratings', userId], queryFn: () => fetchRatings(userId) });
@@ -256,6 +258,12 @@ export default function Profile() {
             <Calendar size={16} color={palette.gray['700']} />
             <Text className="text-gray-700 font-semibold text-sm">Minhas Reservas</Text>
           </Pressable>
+          {hasMembership && (
+            <Pressable onPress={() => router.push('/memberships')} className="w-full bg-white border border-gray-200 py-3.5 rounded-xl flex-row items-center justify-center gap-2 active:bg-gray-50">
+              <Crown size={16} color={palette.gray['700']} />
+              <Text className="text-gray-700 font-semibold text-sm">Minhas assinaturas</Text>
+            </Pressable>
+          )}
           <Pressable onPress={() => router.push('/settings')} className="w-full bg-white border border-gray-200 py-3.5 rounded-xl flex-row items-center justify-center gap-2 active:bg-gray-50">
             <Settings size={16} color={palette.gray['700']} />
             <Text className="text-gray-700 font-semibold text-sm">Configurações</Text>

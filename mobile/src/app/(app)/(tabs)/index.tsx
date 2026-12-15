@@ -30,6 +30,10 @@ import { useRealtimeRefetch } from '@/lib/useRealtimeRefetch';
 import { PendingResultBanner } from '@/features/results/PendingResultBanner';
 import { fetchUpcomingClasses } from '@/features/classes/api';
 import { UpcomingClassCard } from '@/features/classes/components';
+import { fetchOpenDayUses } from '@/features/dayuse/api';
+import { DayUseListCard } from '@/features/dayuse/components';
+import { fetchHomeMemberships } from '@/features/memberships/api';
+import { HomeMembershipCard } from '@/features/memberships/HomeMembershipCard';
 import { CLASSES_ENABLED } from '@/lib/features';
 import palette from '../../../../tailwind.palette';
 
@@ -192,6 +196,8 @@ export default function Home() {
   const bookings = useQuery({ queryKey: ['upcomingBookings', userId], queryFn: () => fetchUpcomingBookings(userId) });
   const classes = useQuery({ queryKey: ['upcomingClasses', userId], queryFn: () => fetchUpcomingClasses(userId), enabled: CLASSES_ENABLED });
   const open = useQuery({ queryKey: ['openGames', 'home'], queryFn: () => fetchOpenGames(30) });
+  const dayUses = useQuery({ queryKey: ['dayUses'], queryFn: () => fetchOpenDayUses(), enabled: CLASSES_ENABLED });
+  const memberships = useQuery({ queryKey: ['homeMemberships', userId], queryFn: () => fetchHomeMemberships(userId) });
   const venues = useQuery({ queryKey: ['venueCards'], queryFn: fetchVenueCards });
   const unread = useQuery({ queryKey: ['unread', userId], queryFn: () => fetchUnreadCount(userId) });
 
@@ -208,14 +214,18 @@ export default function Home() {
   const refresh = () => {
     upcoming.refetch();
     bookings.refetch();
-    if (CLASSES_ENABLED) classes.refetch();
+    if (CLASSES_ENABLED) { classes.refetch(); dayUses.refetch(); }
+    memberships.refetch();
     open.refetch();
     venues.refetch();
     unread.refetch();
   };
 
   // Sugestões: primeiro os clubes onde já jogou, depois os mais perto; em empate, a data
-  const suggestedGames = sortForPlayer(open.data ?? [], place).slice(0, 10);
+  const suggestedGames = sortForPlayer([
+    ...(dayUses.data ?? []).map(d => ({ ...d, at: d.startsAt, key: `du_${d.id}`, node: (km: string) => <DayUseListCard d={d} compact distance={km} /> })),
+    ...(open.data ?? []).map(g => ({ ...g, at: g.scheduledAt, key: `g_${g.id}`, node: (km: string) => <OpenGameCard game={g} distance={km} /> })),
+  ].sort((a, b) => a.at.substring(0, 19).localeCompare(b.at.substring(0, 19))), place).slice(0, 10);
   const suggestedVenues = sortForPlayer(venues.data ?? [], place);
 
   const upcomingGames = upcoming.data ?? [];
@@ -321,6 +331,8 @@ export default function Home() {
           </LinearGradient>
         )}
 
+        <HomeMembershipCard data={memberships.data} />
+
         {/* Próximas partidas + reservas */}
         {upcomingCards.length > 0 && (
           <View className="pt-6">
@@ -382,7 +394,7 @@ export default function Home() {
               <Text className="text-sm font-medium text-violet-600">Mostrar os mais perto de mim</Text>
             </Pressable>
           )}
-          {open.isPending || !placeReady ? (
+          {open.isPending || (CLASSES_ENABLED && dayUses.isPending) || !placeReady ? (
             <View className="mx-6 h-48 w-72 rounded-xl bg-gray-100" />
           ) : !suggestedGames.length ? (
             <View className="mx-6 bg-white rounded-xl p-6 border border-gray-200 items-center">
@@ -391,8 +403,8 @@ export default function Home() {
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-3 px-6 pb-2">
               {suggestedGames.map(game => (
-                <View key={game.id} className="w-72">
-                  <OpenGameCard game={game} distance={distanceLabel(place.coords, game.venueCoords)} />
+                <View key={game.key} className="w-72">
+                  {game.node(distanceLabel(place.coords, game.venueCoords))}
                 </View>
               ))}
             </ScrollView>

@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from '
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bell, Calendar, CheckCircle, Crown, MessageCircle, Trophy, UserMinus, Users, X } from 'lucide-react-native';
+import { ArrowLeft, Bell, Calendar, CheckCircle, CreditCard, Crown, MessageCircle, Trophy, UserMinus, Users, X } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { deleteNotification, fetchNotifications, markRead, type AppNotification, type NotificationType } from '@/features/notifications/api';
@@ -30,6 +30,9 @@ const ICON: Partial<Record<NotificationType, typeof Bell>> = {
   result_pending_confirmation: CheckCircle,
   rating_updated: Trophy,
   chat_message: MessageCircle,
+  payment_failed: CreditCard,
+  payment_held: CreditCard,
+  membership: CreditCard,
 };
 
 const COLOR: Partial<Record<NotificationType, { bg: string; fg: string }>> = {
@@ -41,6 +44,8 @@ const COLOR: Partial<Record<NotificationType, { bg: string; fg: string }>> = {
   result_pending_confirmation: { bg: 'bg-blue-100', fg: palette.blue['600'] },
   rating_updated: { bg: 'bg-amber-100', fg: palette.amber['600'] },
   chat_message: { bg: 'bg-violet-100', fg: palette.violet['600'] },
+  payment_failed: { bg: 'bg-amber-100', fg: palette.amber['600'] },
+  payment_held: { bg: 'bg-green-100', fg: palette.green['600'] },
 };
 const DEFAULT_COLOR = { bg: 'bg-violet-100', fg: palette.violet['600'] };
 
@@ -162,7 +167,8 @@ export default function NotificationsScreen() {
               onPress={() => {
                 readOne(n.id);
                 // Banco recusou a retenção automática: abre o "Pagar agora"
-                if ((n.type as string) === 'payment_failed') { router.push('/pagamento-pendente' as never); return; }
+                if (n.type === 'payment_failed') { router.push('/pagamento-pendente'); return; }
+                if (n.type === 'membership') { router.push('/memberships'); return; }
                 if (!n.game_id) return;
                 if (n.type === 'chat_message') router.push({ pathname: '/game-chat/[id]', params: { id: n.game_id } });
                 else router.push({ pathname: '/game/[id]', params: { id: n.game_id } });

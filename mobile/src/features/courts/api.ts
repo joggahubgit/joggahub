@@ -101,6 +101,7 @@ export interface CourtPage {
     email: string | null;
     description: string | null;
     openingHours: string | null;
+    membershipsEnabled: boolean;
   } | null;
   /** All active courts of the club — the booking grid shows them side by side, like the web. */
   courts: VenueCourt[];
@@ -115,7 +116,7 @@ export async function fetchCourtPage(courtId: string): Promise<CourtPage | null>
   let courts: VenueCourt[] = [{ id: court.id, name: court.name, sports: bookableSports(court), pricePerHour: court.price_per_hour ?? 0 }];
   if (court.venue_id) {
     const [{ data: v }, { data: siblings }] = await Promise.all([
-      supabase.from('venues').select('id, name, address, city, phone, email, description, opening_hours').eq('id', court.venue_id).maybeSingle(),
+      supabase.from('venues').select('id, name, address, city, phone, email, description, opening_hours, memberships_enabled').eq('id', court.venue_id).maybeSingle(),
       supabase.from('courts').select('id, name, sport_type, sport_types, price_per_hour').eq('venue_id', court.venue_id).neq('is_active', false).in('sport_type', ACTIVE_SPORTS).order('name'),
     ]);
     if (v) {
@@ -128,6 +129,7 @@ export async function fetchCourtPage(courtId: string): Promise<CourtPage | null>
         email: v.email,
         description: v.description,
         openingHours: v.opening_hours,
+        membershipsEnabled: !!v.memberships_enabled,
       };
     }
     if (siblings?.length) {

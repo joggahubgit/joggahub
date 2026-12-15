@@ -22,10 +22,13 @@ import { SportPicker } from '@/components/SportPicker';
 import { useRealtimeRefetch } from '@/lib/useRealtimeRefetch';
 import { CLASSES_ENABLED } from '@/lib/features';
 import { CourtClassesTab } from '@/features/classes/CourtClassesTab';
+import { CourtDayUses } from '@/features/dayuse/components';
+import { ClubPlans } from '@/features/memberships/ClubPlans';
+import { fetchClubPlans } from '@/features/memberships/api';
 import palette from '../../../../tailwind.palette';
 
-type TabType = 'home' | 'book' | 'open-games' | 'classes';
-const TAB_LABEL: Record<TabType, string> = { home: 'Home', book: 'Agendar', 'open-games': 'Jogos Abertos', classes: 'Aulas' };
+type TabType = 'home' | 'book' | 'open-games' | 'classes' | 'plans';
+const TAB_LABEL: Record<TabType, string> = { home: 'Home', book: 'Agendar', 'open-games': 'Jogos Abertos', classes: 'Aulas', plans: 'Planos' };
 
 
 interface Selected {
@@ -135,6 +138,11 @@ export default function CourtDetails() {
     enabled: venueCourts.length > 0,
     staleTime: 0,
   });
+
+  // Planos de mensalidade do clube: a aba só aparece quando há plano à venda
+  const planVenue = page.data?.venue?.membershipsEnabled ? page.data.venue.id : null;
+  const plansQ = useQuery({ queryKey: ['clubPlans', planVenue], queryFn: () => fetchClubPlans(planVenue!), enabled: !!planVenue });
+  const plans = planVenue ? plansQ.data ?? [] : [];
 
   // Realtime: the club changing availability or cancelling a booking refreshes the grid.
   useRealtimeRefetch(venueCourts.length ? `court-details-${id}` : null, ['slots', 'bookings'], () => {
@@ -322,7 +330,7 @@ export default function CourtDetails() {
         {/* Tabs (sticky) */}
         <View className="bg-white border-b border-gray-200 shadow-sm">
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {(Object.keys(TAB_LABEL) as TabType[]).map(tab => {
+            {(Object.keys(TAB_LABEL) as TabType[]).filter(tab => tab !== 'plans' || plans.length > 0).map(tab => {
               const on = activeTab === tab;
               return (
                 <Pressable
@@ -573,6 +581,7 @@ export default function CourtDetails() {
           {activeTab === 'open-games' && (
             <View className="gap-4">
               <WeekStrip days={weekDays} selected={selectedDate} onSelect={selectDate} />
+              <CourtDayUses courtIds={venueCourts.map(c => c.id)} date={selectedDate} />
               <View className="px-1">{durationPicker}</View>
 
               {grid.isPending ? (
@@ -587,7 +596,7 @@ export default function CourtDetails() {
                 <EmptyCard emoji="😔" title="Nenhum horário disponível" lines={['Não há slots cadastrados para este dia.', 'Tente outra data.']} />
               ) : (
                 venueCourts.map(c => {
-                  const slots = (slotsByCourt[c.id] ?? []).filter(listed);
+                  const slots = (slotsByCourt[c.id] ?? []).filter(s => listed(s) || openBySlot.data?.[s.id]);
                   if (!slots.length) return null;
                   return (
                     <CourtBlock key={c.id} court={c}>
@@ -753,6 +762,9 @@ export default function CourtDetails() {
               )}
             </View>
           )}
+
+          {/* PLANS TAB (mensalidades do clube) */}
+          {activeTab === 'plans' && plans.length > 0 && <ClubPlans plans={plans} />}
 
           {/* CLASSES TAB */}
           {activeTab === 'classes' && CLASSES_ENABLED && !!id && <CourtClassesTab courtId={id} />}

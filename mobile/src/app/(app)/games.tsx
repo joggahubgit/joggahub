@@ -10,6 +10,9 @@ import { SportStrip } from '@/components/SportTag';
 import { GameTypeTag } from '@/components/GameType';
 import { VioletHeader } from '@/components/ui/PageHeader';
 import { fetchOpenGames, type OpenGame } from '@/features/games/api';
+import { fetchOpenDayUses } from '@/features/dayuse/api';
+import { DayUseListCard } from '@/features/dayuse/components';
+import { CLASSES_ENABLED } from '@/lib/features';
 import { formatBRL, sportLabel, wallDate, wallTime } from '@/lib/shared';
 import palette from '../../../tailwind.palette';
 
@@ -73,6 +76,7 @@ function GameRow({ game }: { game: OpenGame }) {
 
 export default function FindGames() {
   const q = useQuery({ queryKey: ['openGames'], queryFn: () => fetchOpenGames() });
+  const du = useQuery({ queryKey: ['dayUses'], queryFn: () => fetchOpenDayUses(), enabled: CLASSES_ENABLED });
   const [search, setSearch] = useState('');
   const games = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -81,6 +85,12 @@ export default function FindGames() {
       [g.venueName, g.courtName, sportLabel(g.sport), g.venueAddress].join(' ').toLowerCase().includes(term),
     );
   }, [q.data, search]);
+  // Day uses do clube primeiro, como no site
+  const dayUses = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (du.data ?? []).filter(d => [d.title, d.venueName, d.courtName, d.venueCity, sportLabel(d.sport), 'day use'].join(' ').toLowerCase().includes(term));
+  }, [du.data, search]);
+  const count = games.length + dayUses.length;
 
   return (
     <View className="flex-1 bg-gray-50">
@@ -105,7 +115,7 @@ export default function FindGames() {
         keyExtractor={g => g.id}
         contentContainerClassName="px-6 py-6 gap-4"
         keyboardDismissMode="on-drag"
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={palette.violet['600']} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); if (CLASSES_ENABLED) du.refetch(); }} tintColor={palette.violet['600']} />}
         ListHeaderComponent={
           q.isPending ? (
             <View className="flex-row items-center gap-2">
@@ -113,13 +123,16 @@ export default function FindGames() {
               <Text className="text-sm font-semibold text-gray-500">Carregando jogos...</Text>
             </View>
           ) : (
-            <Text className="text-sm font-semibold text-gray-500">
-              {q.isError ? 'Não foi possível carregar. Puxe para tentar de novo.' : `${games.length} ${games.length === 1 ? 'jogo encontrado' : 'jogos encontrados'}`}
-            </Text>
+            <View className="gap-4">
+              <Text className="text-sm font-semibold text-gray-500">
+                {q.isError ? 'Não foi possível carregar. Puxe para tentar de novo.' : `${count} ${count === 1 ? 'jogo encontrado' : 'jogos encontrados'}`}
+              </Text>
+              {dayUses.map(d => <DayUseListCard key={d.id} d={d} />)}
+            </View>
           )
         }
         ListEmptyComponent={
-          q.isPending || q.isError ? undefined : (
+          q.isPending || q.isError || dayUses.length ? undefined : (
             <View className="items-center py-20 gap-2">
               <Text className="text-4xl">⚽</Text>
               <Text className="font-semibold text-gray-700 text-base">Nenhum jogo aberto</Text>

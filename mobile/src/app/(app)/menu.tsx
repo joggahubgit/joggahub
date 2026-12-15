@@ -4,10 +4,11 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Constants from 'expo-constants';
-import { Calendar, ChevronRight, CreditCard, FileText, HelpCircle, Settings, Shield, User } from 'lucide-react-native';
+import { Calendar, ChevronRight, CreditCard, Crown, FileText, HelpCircle, Settings, Shield, User } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useHasMembership } from '@/features/memberships/api';
 import palette from '../../../tailwind.palette';
 
 const COLORS: Record<string, { bg: string; fg: string }> = {
@@ -28,6 +29,10 @@ const ITEMS: { Icon: typeof Calendar; label: string; description: string; href: 
 
 export default function MenuScreen() {
   const { session, profile, signOut } = useAuth();
+  const hasMembership = useHasMembership(session?.user.id);
+  const items: typeof ITEMS = hasMembership
+    ? [...ITEMS.slice(0, 2), { Icon: Crown, label: 'Minhas assinaturas', description: 'Planos dos clubes, cartão e término', href: '/memberships', color: 'purple' }, ...ITEMS.slice(2)]
+    : ITEMS;
   const [leaving, setLeaving] = useState(false);
 
   async function handleSignOut() {
@@ -65,14 +70,14 @@ export default function MenuScreen() {
 
         <View className="px-6 pb-6">
           <View className="bg-white rounded-2xl shadow-sm overflow-hidden">
-            {ITEMS.map(({ Icon, ...item }, i) => {
+            {items.map(({ Icon, ...item }, i) => {
               const c = COLORS[item.color];
               return (
                 <Pressable
                   key={item.label}
                   onPress={() => router.push(item.href)}
                   accessibilityRole="button"
-                  className={`w-full flex-row items-center gap-4 p-4 active:bg-gray-50 ${i !== ITEMS.length - 1 ? 'border-b border-gray-100' : ''}`}
+                  className={`w-full flex-row items-center gap-4 p-4 active:bg-gray-50 ${i !== items.length - 1 ? 'border-b border-gray-100' : ''}`}
                 >
                   <View className={`w-12 h-12 rounded-xl items-center justify-center ${c.bg}`}>
                     <Icon size={24} color={c.fg} />

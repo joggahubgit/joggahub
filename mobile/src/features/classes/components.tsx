@@ -2,7 +2,7 @@
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, ChevronRight, GraduationCap, MapPin, Users } from 'lucide-react-native';
+import { CalendarDays, ChevronRight, GraduationCap, MapPin, Sun, Users } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { DateTile, SportStrip, SportTag } from '@/components/SportTag';
 import { classLevelLabel, formatBRL, wallTime } from '@/lib/shared';
@@ -57,12 +57,12 @@ export function ClassListCard({ c, enrolled }: { c: ClassCard; enrolled?: boolea
 export function UpcomingClassCard({ item }: { item: UpcomingClass }) {
   return (
     <Pressable
-      onPress={() => router.push({ pathname: '/aulas/[id]', params: { id: item.classId } })}
+      onPress={() => router.push({ pathname: item.dayUse ? '/day-use/[id]' : '/aulas/[id]', params: { id: item.classId } })}
       className="w-72 bg-white rounded-2xl border border-gray-200 overflow-hidden"
     >
       <SportStrip sport={item.sport} right={
-        <View className="px-2 py-1 rounded-full bg-amber-100">
-          <Text className="text-[11px] font-bold text-amber-700">Aula {item.lessonNumber}/{item.lessonCount}</Text>
+        <View className={`px-2 py-1 rounded-full ${item.dayUse ? 'bg-sky-100' : 'bg-amber-100'}`}>
+          <Text className={`text-[11px] font-bold ${item.dayUse ? 'text-sky-700' : 'text-amber-700'}`}>{item.dayUse ? 'Day use' : `Aula ${item.lessonNumber}/${item.lessonCount}`}</Text>
         </View>
       } />
       <View className="p-4 gap-3">
@@ -76,8 +76,8 @@ export function UpcomingClassCard({ item }: { item: UpcomingClass }) {
         </View>
         <View className="flex-row items-center justify-between pt-1 border-t border-gray-100">
           <View className="flex-row items-center gap-1.5 flex-1">
-            <GraduationCap size={16} color={palette.amber['500']} />
-            <Text className="text-xs text-gray-500" numberOfLines={1}>Aula · Prof. {item.coach}</Text>
+            {item.dayUse ? <Sun size={16} color={palette.sky['500']} /> : <GraduationCap size={16} color={palette.amber['500']} />}
+            <Text className="text-xs text-gray-500" numberOfLines={1}>{item.dayUse ? 'Partida aberta · Day use' : `Aula · Prof. ${item.coach}`}</Text>
           </View>
           <Text className="text-[11px] font-bold text-green-700">Inscrito</Text>
         </View>
@@ -86,7 +86,7 @@ export function UpcomingClassCard({ item }: { item: UpcomingClass }) {
   );
 }
 
-/** Seção "Cursos" em Minhas Reservas. Não renderiza nada se não houver cursos. */
+/** Seção "Cursos e day use" em Minhas Reservas. Não renderiza nada se não houver cursos. */
 export function MyClassesSection({ userId, className }: { userId: string; className?: string }) {
   const q = useQuery({ queryKey: ['myClasses', userId], queryFn: () => fetchMyClasses(userId) });
   const rows = q.data ?? [];
@@ -94,20 +94,22 @@ export function MyClassesSection({ userId, className }: { userId: string; classN
   const today = todayStr();
   return (
     <View className={className}>
-      <Text className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-3">Cursos</Text>
+      <Text className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-3">Cursos e day use</Text>
       <View className="gap-3">
         {rows.map(r => {
           const c = r.classes!;
+          const du = c.kind === 'day_use';
+          const paid = Number(r.amount_paid) + Number(r.service_fee);
           const badge =
             r.status !== 'active'
-              ? (c.status === 'cancelled' ? 'Curso cancelado' : 'Você desistiu') + (r.refunded ? ' · reembolsado' : '')
+              ? (c.status === 'cancelled' ? (du ? 'Day use cancelado' : 'Curso cancelado') : 'Você desistiu') + (r.refunded ? ' · reembolsado' : '')
               : c.end_date < today ? 'Concluído' : 'Inscrito';
           const tone =
             r.status !== 'active' ? ['bg-gray-100', 'text-gray-500'] : c.end_date < today ? ['bg-green-100', 'text-green-700'] : ['bg-violet-100', 'text-violet-700'];
           return (
             <Pressable
               key={r.id}
-              onPress={() => router.push({ pathname: '/aulas/[id]', params: { id: c.id } })}
+              onPress={() => router.push({ pathname: du ? '/day-use/[id]' : '/aulas/[id]', params: { id: c.id } })}
               className="bg-white rounded-2xl border border-gray-200 p-4 flex-row items-center gap-3 active:bg-gray-50"
             >
               <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center">
@@ -116,14 +118,14 @@ export function MyClassesSection({ userId, className }: { userId: string; classN
               <View className="flex-1">
                 <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>{c.title}</Text>
                 <Text className="text-xs text-gray-500" numberOfLines={1}>
-                  {c.venues?.name} · {c.lesson_count} aulas · {fmtShort(c.start_date)} a {fmtShort(c.end_date)}
+                  {c.venues?.name} · {du ? `Day use · ${fmtShort(c.start_date)}` : `${c.lesson_count} aulas · ${fmtShort(c.start_date)} a ${fmtShort(c.end_date)}`}
                 </Text>
                 <View className="flex-row flex-wrap items-center gap-2 mt-1.5">
                   <SportTag sport={c.sport_type} />
                   <View className={`px-2 py-0.5 rounded-full ${tone[0]}`}>
                     <Text className={`text-[11px] font-bold ${tone[1]}`}>{badge}</Text>
                   </View>
-                  <Text className="text-xs font-semibold text-gray-700">{formatBRL(Number(r.amount_paid) + Number(r.service_fee))}</Text>
+                  <Text className="text-xs font-semibold text-gray-700">{paid > 0 ? formatBRL(paid) : 'No plano'}</Text>
                 </View>
               </View>
               <ChevronRight size={16} color={palette.gray['300']} />

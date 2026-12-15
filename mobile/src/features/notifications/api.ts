@@ -10,7 +10,11 @@ export type NotificationType =
   | 'pending_results'
   | 'result_pending_confirmation'
   | 'rating_updated'
-  | 'chat_message';
+  | 'chat_message'
+  | 'payment_failed'
+  | 'payment_held'
+  | 'payment_expired'
+  | 'membership';
 
 export interface AppNotification {
   id: string;
