@@ -9,6 +9,7 @@ import { AddressFields, PhoneFields } from '@/app/components/venue/VenueFields';
 import { supabase } from '@/lib/supabase-gestor';
 import { CreateSchedule } from './CreateSchedule';
 import { OpeningHoursEditor } from './OpeningHoursEditor';
+import { commitmentTotal, describeCommitments, fetchCourtCommitments } from './courtCommitments';
 
 interface Props {
   venue: any;
@@ -169,6 +170,29 @@ export function VenueProfile({ venue, onVenueUpdated }: Props) {
     if (account && managerName.trim().length < 2) { setSaveError('Informe o nome do gestor.'); return; }
     setSaveError('');
     setSaving(true);
+
+    // Quadra que vai sair do ar (removida ou desativada) não pode ter jogadores marcados nela
+    const leaving = editCourts.filter(c => c.id && (c.toDelete || !c.isActive)
+      && courts.find(x => x.id === c.id)?.is_active !== false);
+    if (leaving.length) {
+      let blocked: string[];
+      try {
+        const found = await fetchCourtCommitments(supabase, leaving.map(c => c.id!));
+        blocked = leaving.filter(c => commitmentTotal(found[c.id!]) > 0)
+          .map(c => `"${c.name || 'Quadra'}" (${describeCommitments(found[c.id!])})`);
+      } catch (e) {
+        console.error('[VenueProfile] court commitments', e);
+        setSaveError('Não foi possível conferir as reservas das quadras. Nada foi salvo. Tente novamente.');
+        setSaving(false);
+        return;
+      }
+      if (blocked.length) {
+        setSaveError(`Não dá para remover ou desativar ${blocked.join(', ')}: ainda há horários marcados nela. `
+          + 'Cancele antes: partidas e reservas na Agenda, botão "Remover" (os jogadores são avisados e reembolsados); aulas e day use na aba Aulas. Nada foi salvo.');
+        setSaving(false);
+        return;
+      }
+    }
 
     // Upload new photos
     const uploadedUrls: string[] = [];
