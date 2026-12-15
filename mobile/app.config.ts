@@ -1,7 +1,17 @@
 import type { ExpoConfig } from 'expo/config';
+import { withEntitlementsPlist, type ConfigPlugin } from 'expo/config-plugins';
 
 const appEnv = process.env.EXPO_PUBLIC_APP_ENV ?? 'development';
 const isProd = appEnv === 'production';
+const socialLogin = process.env.EXPO_PUBLIC_SOCIAL_LOGIN === 'true';
+
+// expo-apple-authentication adds the "Sign in with Apple" entitlement just by
+// being installed, and a build fails if its provisioning profile lacks that
+// capability. While social login is off, remove it again.
+const withoutAppleSignIn: ConfigPlugin = cfg => withEntitlementsPlist(cfg, c => {
+  delete c.modResults['com.apple.developer.applesignin'];
+  return c;
+});
 
 // Permanent store identifier (cannot change after the first publish).
 const BUNDLE_ID = 'br.com.joggahub.app';
@@ -19,7 +29,7 @@ const config: ExpoConfig = {
     bundleIdentifier: isProd ? BUNDLE_ID : `${BUNDLE_ID}.${appEnv}`,
     supportsTablet: false,
     // Só pede a permissão "Entrar com a Apple" nos builds com o login social ligado.
-    usesAppleSignIn: process.env.EXPO_PUBLIC_SOCIAL_LOGIN === 'true',
+    usesAppleSignIn: socialLogin,
     infoPlist: {
       // Only standard HTTPS/TLS: skips the export-compliance question on every upload.
       ITSAppUsesNonExemptEncryption: false,
@@ -53,4 +63,4 @@ const config: ExpoConfig = {
   extra: { eas: { projectId: '5db4ca1a-c43c-4036-aeef-7b384ce42550' } },
 };
 
-export default config;
+export default socialLogin ? config : withoutAppleSignIn(config);
