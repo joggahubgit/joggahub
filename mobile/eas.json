@@ -48,7 +48,8 @@
     "production": {
       "ios": {
         "bundleIdentifier": "br.com.joggahub.app",
-        "appName": "JoggaHub"
+        "appName": "JoggaHub",
+        "ascAppId": "6847592666"
       }
     }
   }
